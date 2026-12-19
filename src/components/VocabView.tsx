@@ -18,10 +18,16 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { VOCAB_CATEGORY_META, VOCAB_LEVEL_META } from '../data/vocab';
 import { createInitialProgress, isDue, previewAllRatings } from '../lib/fsrs';
-import { speakText, stopSpeaking } from '../lib/speech';
+import {
+  getPreferHumanWordAudio,
+  getSpeechDiagnostics,
+  setPreferHumanWordAudio,
+  speakText,
+  stopSpeaking,
+} from '../lib/speech';
 import { getLocalDateKey, getOrCreateDaily, parseCustomVocabInput } from '../lib/storage';
 import type {
   AccentOption,
@@ -92,9 +98,12 @@ export function VocabView({
   const [flipped, setFlipped] = useState(false);
   const [peekWord, setPeekWord] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [preferMp3, setPreferMp3] = useState(() => getPreferHumanWordAudio());
+  const [showAudioHelp, setShowAudioHelp] = useState(false);
   const [extraBatchCount, setExtraBatchCount] = useState(0);
   const [sessionHits, setSessionHits] = useState<Record<string, number>>({});
   const [recentWordIds, setRecentWordIds] = useState<string[]>([]);
+  const lastGestureSpokenIdRef = useRef<string | null>(null);
   const [searchText, setSearchText] = useState('');
   const [showImportModal, setShowImportModal] = useState(false);
   const [importDraft, setImportDraft] = useState('');
@@ -200,11 +209,15 @@ export function VocabView({
     [accent, speechRate]
   );
 
-  // Auto-play audio when card changes in study mode
+  // Auto-play audio when card changes in study mode (skip if already spoken synchronously inside tap gesture)
   useEffect(() => {
     setFlipped(false);
     setPeekWord(false);
     if (subMode === 'study' && currentCard && autoPlayAudio) {
+      if (lastGestureSpokenIdRef.current === currentCard.id) {
+        lastGestureSpokenIdRef.current = null;
+        return;
+      }
       const timer = window.setTimeout(() => {
         playWordAudio(currentCard.word);
       }, 180);
@@ -219,21 +232,28 @@ export function VocabView({
   const handleRate = useCallback(
     (rating: FSRSRating) => {
       if (!currentCard) return;
-      stopSpeaking();
+      const nextCandidate = studyQueue[1] || null;
       const wasNew = !state.vocabProgress[currentCard.id];
       setSessionHits((prev) => ({
         ...prev,
         [currentCard.id]: (prev[currentCard.id] || 0) + 1,
       }));
-      setRecentWordIds((prev) => [
-        currentCard.id,
-        ...prev.filter((id) => id !== currentCard.id),
-      ].slice(0, 6));
+      setRecentWordIds((prev) =>
+        [currentCard.id, ...prev.filter((id) => id !== currentCard.id)].slice(0, 6)
+      );
       onRateVocab(currentCard.id, rating, wasNew);
       setFlipped(false);
       setPeekWord(false);
+
+      // Speak next card synchronously inside the click/tap gesture so iOS Safari allows auto-play!
+      if (autoPlayAudio && nextCandidate) {
+        lastGestureSpokenIdRef.current = nextCandidate.id;
+        playWordAudio(nextCandidate.word);
+      } else {
+        stopSpeaking();
+      }
     },
-    [currentCard, onRateVocab, state.vocabProgress]
+    [currentCard, studyQueue, onRateVocab, state.vocabProgress, autoPlayAudio, playWordAudio]
   );
 
   // Desktop keyboard shortcuts: Space to flip, R to replay, 1-4 to rate
@@ -425,6 +445,25 @@ export function VocabView({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            onClick={() => {
+              const next = !preferMp3;
+              setPreferMp3(next);
+              setPreferHumanWordAudio(next);
+              if (currentCard) playWordAudio(currentCard.word);
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+              preferMp3
+                ? 'border-amber-300 bg-amber-50 text-amber-900'
+                : 'border-stone-200 bg-stone-50 text-stone-600 hover:bg-stone-100'
+            }`}
+            title="手機系統語音無聲時建議開啟，單字會改播真人字典 MP3"
+          >
+            <Volume2 className="h-3.5 w-3.5" />
+            {preferMp3 ? '真人 MP3 發音（開）' : '真人 MP3 備援'}
+          </button>
+
+          <button
+            type="button"
             onClick={() =>
               onUpdateSettings({ listeningFirstVocab: !listeningFirstVocab })
             }
@@ -446,8 +485,63 @@ export function VocabView({
               </>
             )}
           </button>
+
+          <button
+            type="button"
+            onClick={() => setShowAudioHelp((v) => !v)}
+            className="rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-500 hover:bg-stone-50 hover:text-stone-800"
+          >
+            手機沒聲音？
+          </button>
         </div>
       </div>
+
+      {/* Mobile Audio Diagnostic & One-Tap Fix Drawer */}
+      {showAudioHelp && (() => {
+        const diag = getSpeechDiagnostics(accent);
+        return (
+          <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 text-xs leading-relaxed text-amber-950">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <strong className="text-sm">手機發音診斷與修復</strong>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => playWordAudio('schedule')}
+                  className="inline-flex items-center gap-1 rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800"
+                >
+                  <Volume2 className="h-3.5 w-3.5" />
+                  測試播放 “schedule”
+                </button>
+                {!preferMp3 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPreferMp3(true);
+                      setPreferHumanWordAudio(true);
+                      playWordAudio('schedule');
+                    }}
+                    className="rounded-xl bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700"
+                  >
+                    一鍵切為「真人 MP3 發音」並測試
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="mt-2 grid gap-1 text-[11px] text-amber-900/90">
+              <div>
+                • 裝置偵測：系統語音 <strong>{diag.totalVoices}</strong> 組（英文{' '}
+                <strong>{diag.englishVoices}</strong> 組），目前選用：<code>{diag.selectedVoiceName}</code>
+              </div>
+              <div>
+                • <strong>iPhone 使用者</strong>：請確認機身左側<strong>實體靜音開關未切到靜音</strong>，並調高媒體音量；建議優先點「一鍵切為真人 MP3 發音」。
+              </div>
+              <div>
+                • <strong>Android 使用者</strong>：若使用 LINE 內建瀏覽器易無聲，請改用 <strong>Chrome</strong> 開啟並「加到主畫面」；或直接開啟「真人 MP3 發音」。
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* 3-Day FSRS Workload Forecast Strip */}
       {learnedTotal > 0 && (

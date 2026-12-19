@@ -23,7 +23,7 @@ import {
   type GistSyncConfig,
   type SyncStatus,
 } from './lib/gistSync';
-import { stopSpeaking } from './lib/speech';
+import { initMobileAudioUnlock, stopSpeaking } from './lib/speech';
 import {
   createDefaultState,
   getLocalDateKey,
@@ -62,6 +62,10 @@ export default function App() {
   const isSyncingRef = useRef(false);
   const skipNextPushRef = useRef(true); // skip initial mount push
   const lastPullTsRef = useRef(0);
+
+  useEffect(() => {
+    return initMobileAudioUnlock();
+  }, []);
 
   useEffect(() => {
     stateRef.current = state;

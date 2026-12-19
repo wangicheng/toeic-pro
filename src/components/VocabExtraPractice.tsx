@@ -121,6 +121,7 @@ export function VocabExtraPractice({
   onSwitchMode,
 }: Props) {
   const seenInSessionRef = useRef<Set<string>>(new Set());
+  const lastGestureSpokenRef = useRef<string | null>(null);
   const [roundKey, setRoundKey] = useState(0);
   const [cycleResetNotice, setCycleResetNotice] = useState(false);
   const [uniqueSessionCount, setUniqueSessionCount] = useState(0);
@@ -184,11 +185,16 @@ export function VocabExtraPractice({
     [accent, speechRate]
   );
 
-  // Auto-play audio when card changes
+  // Auto-play audio when card changes (skip if already spoken synchronously inside tap gesture)
   useEffect(() => {
     setFlipped(false);
     setPeekWord(false);
     if (currentCard && autoPlayAudio) {
+      const key = `${currentCard.id}-${quizIndex}`;
+      if (lastGestureSpokenRef.current === key) {
+        lastGestureSpokenRef.current = null;
+        return;
+      }
       const t = window.setTimeout(() => playAudio(currentCard.word), 180);
       return () => {
         window.clearTimeout(t);
@@ -211,18 +217,25 @@ export function VocabExtraPractice({
 
   const handleFlashcardPass = useCallback(() => {
     if (!currentCard) return;
-    stopSpeaking();
+    const nextCard = queue[1] || null;
     seenInSessionRef.current.add(currentCard.id);
     setUniqueSessionCount(seenInSessionRef.current.size);
     onLogExtraReview(currentCard.id, false);
     setClearedCount((c) => c + 1);
     setQueue((prev) => prev.slice(1));
-  }, [currentCard, onLogExtraReview]);
+
+    if (autoPlayAudio && nextCard) {
+      lastGestureSpokenRef.current = `${nextCard.id}-${quizIndex}`;
+      playAudio(nextCard.word);
+    } else {
+      stopSpeaking();
+    }
+  }, [currentCard, queue, quizIndex, autoPlayAudio, playAudio, onLogExtraReview]);
 
   const handleFlashcardAgain = useCallback(
     (scheduleTomorrow = false) => {
       if (!currentCard) return;
-      stopSpeaking();
+      const nextCard = queue[1] || null;
       const prevRetries = retryCountMap[currentCard.id] || 0;
       const nextRetries = prevRetries + 1;
       setRetryCountMap((prev) => ({ ...prev, [currentCard.id]: nextRetries }));
@@ -235,19 +248,25 @@ export function VocabExtraPractice({
         onLogExtraReview(currentCard.id, true);
         setClearedCount((c) => c + 1);
         setQueue((prev) => prev.slice(1));
-        return;
+      } else {
+        onLogExtraReview(currentCard.id, false);
+        setQueue((prev) => {
+          const [head, ...rest] = prev;
+          if (!head) return prev;
+          // Space retry 7 cards apart instead of 4 so it doesn't feel immediately repetitive
+          const insertAt = Math.min(rest.length, 7);
+          return [...rest.slice(0, insertAt), head, ...rest.slice(insertAt)];
+        });
       }
 
-      onLogExtraReview(currentCard.id, false);
-      setQueue((prev) => {
-        const [head, ...rest] = prev;
-        if (!head) return prev;
-        // Space retry 7 cards apart instead of 4 so it doesn't feel immediately repetitive
-        const insertAt = Math.min(rest.length, 7);
-        return [...rest.slice(0, insertAt), head, ...rest.slice(insertAt)];
-      });
+      if (autoPlayAudio && nextCard) {
+        lastGestureSpokenRef.current = `${nextCard.id}-${quizIndex}`;
+        playAudio(nextCard.word);
+      } else {
+        stopSpeaking();
+      }
     },
-    [currentCard, onLogExtraReview, retryCountMap]
+    [currentCard, queue, quizIndex, autoPlayAudio, playAudio, onLogExtraReview, retryCountMap]
   );
 
   const handleQuizSelect = useCallback(
@@ -269,10 +288,17 @@ export function VocabExtraPractice({
   );
 
   const handleQuizNext = useCallback(() => {
-    stopSpeaking();
+    const nextIdx = quizIndex + 1;
+    const nextCard = queue[nextIdx] || null;
     setQuizSelected(null);
-    setQuizIndex((i) => i + 1);
-  }, []);
+    setQuizIndex(nextIdx);
+    if (autoPlayAudio && nextCard) {
+      lastGestureSpokenRef.current = `${nextCard.id}-${nextIdx}`;
+      playAudio(nextCard.word);
+    } else {
+      stopSpeaking();
+    }
+  }, [quizIndex, queue, autoPlayAudio, playAudio]);
 
   // Keyboard shortcuts
   useEffect(() => {
