@@ -6,11 +6,21 @@ let sharedAudioEl: HTMLAudioElement | null = null;
 let cachedVoices: SpeechSynthesisVoice[] = [];
 let unlocked = false;
 let preferHumanWordAudio = false;
+const lockedVoiceUriByAccent = new Map<AccentOption, string>();
 
 const SILENT_WAV_DATA_URI =
   'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
-const PREFER_MP3_KEY = 'toeic_pro_prefer_mp3_v1';
-const mp3UrlCache = new Map<string, string | null>();
+const PREFER_MP3_KEY = 'toeic_pro_prefer_mp3_v2';
+
+// Default OFF everywhere so the voice stays 100% consistent (no random male/female dictionary clips).
+// Online MP3 is only used if user explicitly toggles it ON or if device has zero TTS / TTS fails.
+try {
+  if (typeof window !== 'undefined') {
+    preferHumanWordAudio = window.localStorage.getItem(PREFER_MP3_KEY) === '1';
+  }
+} catch {
+  // ignore
+}
 
 function getSharedAudio(): HTMLAudioElement | null {
   if (typeof window === 'undefined') return null;
@@ -19,21 +29,6 @@ function getSharedAudio(): HTMLAudioElement | null {
     sharedAudioEl.setAttribute('playsinline', 'true');
   }
   return sharedAudioEl;
-}
-
-function isMobileDevice(): boolean {
-  if (typeof navigator === 'undefined') return false;
-  return /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent);
-}
-
-try {
-  if (typeof window !== 'undefined') {
-    const saved = window.localStorage.getItem(PREFER_MP3_KEY);
-    // Default ON for mobile browsers where Web Speech API often fails silently
-    preferHumanWordAudio = saved === null ? isMobileDevice() : saved === '1';
-  }
-} catch {
-  // ignore
 }
 
 export function getPreferHumanWordAudio(): boolean {
@@ -53,6 +48,10 @@ export function isSpeechSupported(): boolean {
   return typeof window !== 'undefined' && 'speechSynthesis' in window;
 }
 
+function normalizeLang(lang: string): string {
+  return lang.replace('_', '-').toLowerCase();
+}
+
 function refreshVoices(): SpeechSynthesisVoice[] {
   if (!isSpeechSupported()) return [];
   const list = window.speechSynthesis.getVoices();
@@ -70,7 +69,7 @@ if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
 }
 
 /**
- * Unlocks Web Speech & HTML5 audio on the very first tap/click on iOS Safari & Android Chrome.
+ * Unlocks Web Speech & HTML5 audio on the very first tap/click on mobile browsers.
  */
 export function initMobileAudioUnlock(): () => void {
   if (typeof window === 'undefined') return () => {};
@@ -81,13 +80,10 @@ export function initMobileAudioUnlock(): () => void {
     try {
       if (isSpeechSupported()) {
         refreshVoices();
-        window.speechSynthesis.resume();
-        const silent = new SpeechSynthesisUtterance(' ');
-        silent.volume = 0;
-        silent.rate = 2;
-        window.speechSynthesis.speak(silent);
+        if (window.speechSynthesis.paused) {
+          window.speechSynthesis.resume();
+        }
       }
-      // Pre-unlock a shared HTMLAudioElement so iOS Safari allows MP3 playback after async fetch
       const audio = getSharedAudio();
       if (audio) {
         audio.src = SILENT_WAV_DATA_URI;
@@ -126,50 +122,93 @@ export function stopSpeaking(): void {
   activeUtterance = null;
   if (sharedAudioEl) {
     try {
+      sharedAudioEl.onplay = null;
+      sharedAudioEl.onended = null;
+      sharedAudioEl.onerror = null;
       sharedAudioEl.pause();
     } catch {
       // ignore
     }
   }
   if (isSpeechSupported()) {
-    // Only call cancel() when actually speaking or pending to avoid iOS/Android silent-drop bug
     if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
       window.speechSynthesis.cancel();
     }
   }
 }
 
-function normalizeLang(lang: string): string {
-  return lang.replace('_', '-').toLowerCase();
-}
-
-function pickBestVoice(accent: AccentOption): SpeechSynthesisVoice | null {
+/**
+ * Picks and LOCKS ONE consistent voice per accent so the speaker gender/style never jumps mid-session.
+ */
+function pickConsistentVoice(accent: AccentOption): SpeechSynthesisVoice | null {
   const voices = refreshVoices();
   if (!voices.length) return null;
+
+  // Reuse previously locked voice for this accent if still available
+  const lockedUri = lockedVoiceUriByAccent.get(accent);
+  if (lockedUri) {
+    const locked = voices.find((v) => v.voiceURI === lockedUri);
+    if (locked) return locked;
+  }
 
   const target = normalizeLang(accent);
   const exactMatches = voices.filter((v) => normalizeLang(v.lang) === target);
 
-  // On mobile, prefer localService=true first because remote voices frequently fail silently
-  const pickFromPool = (pool: SpeechSynthesisVoice[]): SpeechSynthesisVoice | null => {
-    if (!pool.length) return null;
-    const localPool = pool.filter((v) => v.localService);
-    const preferredLocal =
-      localPool.find((v) => /samantha|daniel|karen|alex|aria|ava|allison|natural|neural|enhanced/i.test(v.name)) ||
-      localPool[0];
-    if (preferredLocal) return preferredLocal;
-
-    const preferredRemote =
-      pool.find((v) => /natural|neural|google|samantha|daniel|karen/i.test(v.name)) ||
-      pool[0];
-    return preferredRemote || null;
+  // Ordered preference lists for clean, consistent standard voices across iOS, Android, macOS, Windows
+  const PREFERRED_BY_ACCENT: Record<AccentOption, RegExp[]> = {
+    'en-US': [
+      /^samantha$/i,
+      /samantha/i,
+      /aria.*online|aria/i,
+      /jenny|zira/i,
+      /google us english/i,
+      /allison|ava|nicky/i,
+    ],
+    'en-GB': [
+      /serena|kate|martha|stephanie/i,
+      /libby|sonia|hazel/i,
+      /google uk english female/i,
+      /daniel/i,
+    ],
+    'en-AU': [/karen/i, /natasha|catherine/i, /google.*au/i],
   };
 
-  const exactVoice = pickFromPool(exactMatches);
-  if (exactVoice) return exactVoice;
+  // Avoid novelty / distorted voices on iOS/macOS (e.g. Albert, Fred, Whisper, Zarvox, Trinoids, Bells, etc.)
+  const NOVELTY_BLOCKLIST =
+    /albert|bad news|bahh|bells|boing|bubbles|cellos|fred|good news|hysterical|jester|junior|kathy|organ|ralph|superstar|trinoids|whisper|wobble|zarvox|eloquence/i;
 
-  const enPool = voices.filter((v) => normalizeLang(v.lang).startsWith('en'));
-  return pickFromPool(enPool);
+  const chooseBest = (pool: SpeechSynthesisVoice[]): SpeechSynthesisVoice | null => {
+    const cleanPool = pool.filter((v) => !NOVELTY_BLOCKLIST.test(v.name));
+    if (!cleanPool.length) return null;
+
+    // Prefer localService=true first for stability on mobile networks
+    const localFirst = [
+      ...cleanPool.filter((v) => v.localService),
+      ...cleanPool.filter((v) => !v.localService),
+    ];
+
+    for (const pattern of PREFERRED_BY_ACCENT[accent]) {
+      const hit = localFirst.find((v) => pattern.test(v.name));
+      if (hit) return hit;
+    }
+
+    // Prefer OS default English voice if clean
+    const def = localFirst.find((v) => v.default);
+    if (def) return def;
+
+    return localFirst[0];
+  };
+
+  let picked = chooseBest(exactMatches);
+  if (!picked) {
+    const enPool = voices.filter((v) => normalizeLang(v.lang).startsWith('en'));
+    picked = chooseBest(enPool);
+  }
+
+  if (picked) {
+    lockedVoiceUriByAccent.set(accent, picked.voiceURI);
+  }
+  return picked;
 }
 
 function isWordOrShortPhrase(text: string): boolean {
@@ -185,53 +224,8 @@ function isWordOrShortPhrase(text: string): boolean {
 }
 
 function getDirectDictMp3Url(word: string, accent: AccentOption): string {
-  // type=1: UK English, type=2: US English (used for US & AU)
   const type = accent === 'en-GB' ? 1 : 2;
   return `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(word.trim())}&type=${type}`;
-}
-
-async function fetchDictionaryMp3Candidates(
-  word: string,
-  accent: AccentOption
-): Promise<string[]> {
-  const key = `${word.toLowerCase()}::${accent}`;
-  const cached = mp3UrlCache.get(key);
-  if (cached) return [cached];
-  if (mp3UrlCache.has(key) && cached === null) return [];
-
-  try {
-    const res = await fetch(
-      `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word.toLowerCase())}`
-    );
-    if (!res.ok) {
-      mp3UrlCache.set(key, null);
-      return [];
-    }
-    const entries = (await res.json()) as Array<{
-      phonetics?: Array<{ audio?: string }>;
-    }>;
-    const audios: string[] = [];
-    for (const entry of entries) {
-      for (const p of entry.phonetics || []) {
-        if (p.audio && p.audio.startsWith('http') && !audios.includes(p.audio)) {
-          audios.push(p.audio);
-        }
-      }
-    }
-    if (audios.length === 0) {
-      mp3UrlCache.set(key, null);
-      return [];
-    }
-    const tag = accent === 'en-GB' ? '-uk' : accent === 'en-AU' ? '-au' : '-us';
-    audios.sort((a, b) => {
-      const aMatch = a.toLowerCase().includes(tag) ? 0 : 1;
-      const bMatch = b.toLowerCase().includes(tag) ? 0 : 1;
-      return aMatch - bMatch;
-    });
-    return audios;
-  } catch {
-    return [];
-  }
 }
 
 function playAudioUrl(
@@ -258,6 +252,9 @@ function playAudioUrl(
         resolve(ok);
       };
 
+      audio.onplay = null;
+      audio.onended = null;
+      audio.onerror = null;
       audio.pause();
       audio.src = url;
       audio.volume = 1;
@@ -286,38 +283,6 @@ function playAudioUrl(
   });
 }
 
-async function playHumanWordFallback(
-  word: string,
-  accent: AccentOption,
-  rate: SpeechRate,
-  token: number,
-  callbacks: {
-    onStart?: () => void;
-    onEnd?: () => void;
-    onError?: () => void;
-  }
-): Promise<boolean> {
-  if (token !== sequenceToken) return false;
-
-  // Tier 1: Synchronous direct MP3 URL (no pre-fetch, preserves iOS Safari user gesture!)
-  const directUrl = getDirectDictMp3Url(word, accent);
-  const directOk = await playAudioUrl(directUrl, rate, token, callbacks);
-  if (directOk || token !== sequenceToken) return directOk;
-
-  // Tier 2: Try dictionaryapi.dev candidates if Tier 1 fails
-  const candidates = await fetchDictionaryMp3Candidates(word, accent);
-  const cacheKey = `${word.toLowerCase()}::${accent}`;
-  for (const url of candidates) {
-    if (token !== sequenceToken) return false;
-    const ok = await playAudioUrl(url, rate, token, callbacks);
-    if (ok) {
-      mp3UrlCache.set(cacheKey, url);
-      return true;
-    }
-  }
-  return false;
-}
-
 export function speakText(
   text: string,
   options: {
@@ -342,40 +307,39 @@ export function speakText(
   const currentToken = sequenceToken;
   const singleWord = isWordOrShortPhrase(cleanText);
 
-  // If user opted into Human Dictionary MP3 for single words, try MP3 first and fall back to TTS
-  if (singleWord && preferHumanWordAudio) {
-    void playHumanWordFallback(cleanText, options.accent, options.rate, currentToken, options).then(
-      (ok) => {
-        if (!ok && currentToken === sequenceToken) {
-          speakWithWebSpeech(cleanText, options, currentToken, false, false);
+  // Use online MP3 only if user explicitly enabled it, OR if Web Speech API is unavailable
+  if (singleWord && (preferHumanWordAudio || !isSpeechSupported())) {
+    void playAudioUrl(
+      getDirectDictMp3Url(cleanText, options.accent),
+      options.rate,
+      currentToken,
+      options
+    ).then((ok) => {
+      if (!ok && currentToken === sequenceToken) {
+        if (isSpeechSupported()) {
+          speakWithWebSpeech(cleanText, options, currentToken, false);
+        } else {
+          options.onError?.();
         }
       }
-    );
+    });
     return;
   }
 
   if (!isSpeechSupported()) {
-    if (singleWord) {
-      void playHumanWordFallback(cleanText, options.accent, options.rate, currentToken, options).then(
-        (ok) => {
-          if (!ok && currentToken === sequenceToken) options.onError?.();
-        }
-      );
-    } else {
-      options.onError?.();
-    }
+    options.onError?.();
     return;
   }
 
-  // Only add tiny 60ms cushion when interrupting an active utterance (never on fresh tap!)
+  // Only pause 70ms when cancelling an actively speaking utterance (keeps fresh taps 100% synchronous!)
   if (wasBusy) {
     window.setTimeout(() => {
       if (currentToken === sequenceToken) {
-        speakWithWebSpeech(cleanText, options, currentToken, singleWord, true);
+        speakWithWebSpeech(cleanText, options, currentToken, singleWord);
       }
-    }, 60);
+    }, 70);
   } else {
-    speakWithWebSpeech(cleanText, options, currentToken, singleWord, true);
+    speakWithWebSpeech(cleanText, options, currentToken, singleWord);
   }
 }
 
@@ -389,13 +353,11 @@ function speakWithWebSpeech(
     onError?: () => void;
   },
   token: number,
-  allowMp3Fallback: boolean,
-  allowWatchdog: boolean
+  allowEmergencyFallback: boolean
 ): void {
   if (!isSpeechSupported() || token !== sequenceToken) return;
 
   try {
-    // Recover from Chrome/Android stuck paused state
     if (window.speechSynthesis.paused) {
       window.speechSynthesis.resume();
     }
@@ -409,13 +371,12 @@ function speakWithWebSpeech(
   utterance.pitch = 1;
   utterance.volume = 1;
 
-  const voice = pickBestVoice(options.accent);
+  const voice = pickConsistentVoice(options.accent);
   if (voice) {
     utterance.voice = voice;
     utterance.lang = voice.lang;
   }
 
-  // Retain module-level ref to prevent Safari/Chrome GC mid-speech
   activeUtterance = utterance;
 
   let started = false;
@@ -444,14 +405,25 @@ function speakWithWebSpeech(
     options.onEnd?.();
   };
 
-  utterance.onerror = () => {
+  utterance.onerror = (ev) => {
     clearWatchdog();
     if (activeUtterance === utterance) activeUtterance = null;
     if (finished || token !== sequenceToken) return;
     finished = true;
 
-    if (allowMp3Fallback) {
-      void playHumanWordFallback(text, options.accent, options.rate, token, options).then((ok) => {
+    // Ignore intentional cancellation errors ("interrupted" / "canceled")
+    if (ev.error === 'interrupted' || ev.error === 'canceled') {
+      options.onEnd?.();
+      return;
+    }
+
+    if (allowEmergencyFallback) {
+      void playAudioUrl(
+        getDirectDictMp3Url(text, options.accent),
+        options.rate,
+        token,
+        options
+      ).then((ok) => {
         if (!ok && token === sequenceToken) options.onError?.();
       });
     } else {
@@ -459,8 +431,9 @@ function speakWithWebSpeech(
     }
   };
 
-  if (allowWatchdog && allowMp3Fallback) {
-    // If mobile TTS hangs silently without firing onstart within 950ms, fall back to human MP3
+  // Emergency fallback ONLY if the device has 0 English voices AND fails to start within 1400ms
+  const hasEnglishVoice = Boolean(voice);
+  if (allowEmergencyFallback && !hasEnglishVoice) {
     watchdogTimer = window.setTimeout(() => {
       if (!started && !finished && token === sequenceToken) {
         finished = true;
@@ -469,13 +442,16 @@ function speakWithWebSpeech(
         } catch {
           // ignore
         }
-        void playHumanWordFallback(text, options.accent, options.rate, token, options).then(
-          (ok) => {
-            if (!ok && token === sequenceToken) options.onError?.();
-          }
-        );
+        void playAudioUrl(
+          getDirectDictMp3Url(text, options.accent),
+          options.rate,
+          token,
+          options
+        ).then((ok) => {
+          if (!ok && token === sequenceToken) options.onError?.();
+        });
       }
-    }, 950);
+    }, 1400);
   }
 
   window.speechSynthesis.speak(utterance);
@@ -505,7 +481,7 @@ export function speakSequence(
   const wasBusy = window.speechSynthesis.speaking || window.speechSynthesis.pending;
   stopSpeaking();
   const currentToken = sequenceToken;
-  const voice = pickBestVoice(options.accent);
+  const voice = pickConsistentVoice(options.accent);
 
   const runNext = (index: number) => {
     if (currentToken !== sequenceToken) return;
@@ -555,7 +531,7 @@ export function speakSequence(
   };
 
   if (wasBusy) {
-    window.setTimeout(() => runNext(0), 60);
+    window.setTimeout(() => runNext(0), 70);
   } else {
     runNext(0);
   }
@@ -570,7 +546,7 @@ export function getSpeechDiagnostics(accent: AccentOption): {
   const supported = isSpeechSupported();
   const voices = refreshVoices();
   const enVoices = voices.filter((v) => normalizeLang(v.lang).startsWith('en'));
-  const best = pickBestVoice(accent);
+  const best = pickConsistentVoice(accent);
   return {
     supported,
     totalVoices: voices.length,

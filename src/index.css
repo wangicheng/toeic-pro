@@ -9,11 +9,18 @@
   html {
     font-family: var(--font-sans);
     -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: none;
   }
 
   body {
     background-color: #F8F7F4;
     color: #18181B;
+    overscroll-behavior-y: none;
+  }
+
+  button,
+  a {
+    touch-action: manipulation;
   }
 }
 
@@ -40,5 +47,5 @@
 .animate-wave-5 { animation: pulse-bar 0.9s ease-in-out 0.6s infinite; }
 
 .safe-pb {
-  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }

@@ -721,7 +721,7 @@ export default function App() {
       </header>
 
       {/* Main Content Canvas */}
-      <main className="mx-auto max-w-5xl px-4 pb-24 pt-5 sm:px-6 md:ml-64 md:pb-12 md:pt-8">
+      <main className="mx-auto max-w-5xl px-3.5 pb-20 pt-3 sm:px-6 md:ml-64 md:pb-12 md:pt-8">
         {activeTab === 'today' && (
           <TodayView
             state={state}

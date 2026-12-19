@@ -44,24 +44,38 @@ function shuffle<T>(arr: T[]): T[] {
   return copy;
 }
 
-function buildExtraQueue(
+function deduplicateWords(words: VocabWord[]): VocabWord[] {
+  const seen = new Set<string>();
+  const out: VocabWord[] = [];
+  for (const w of words) {
+    if (!seen.has(w.id)) {
+      seen.add(w.id);
+      out.push(w);
+    }
+  }
+  return out;
+}
+
+function buildExtraDeck(
   mode: ExtraPracticeMode,
   learnedVocab: VocabWord[],
   vocabProgress: AppState['vocabProgress'],
   excludeIds: Set<string>,
   batchSize = 20
 ): { items: VocabWord[]; cycleReset: boolean } {
-  if (learnedVocab.length === 0) return { items: [], cycleReset: false };
+  const uniqueLearned = deduplicateWords(learnedVocab);
+  if (uniqueLearned.length === 0) return { items: [], cycleReset: false };
 
-  const targetSize = mode === 'quiz' ? Math.min(15, learnedVocab.length) : Math.min(batchSize, learnedVocab.length);
+  const targetSize =
+    mode === 'quiz'
+      ? Math.min(15, uniqueLearned.length)
+      : Math.min(batchSize, uniqueLearned.length);
 
-  // Exclude words already practiced in previous rounds of this continuous session
-  let candidates = learnedVocab.filter((w) => !excludeIds.has(w.id));
+  let candidates = uniqueLearned.filter((w) => !excludeIds.has(w.id));
   let cycleReset = false;
 
   if (candidates.length === 0) {
-    // Completed a full cycle through every learned word — reset cleanly for a fresh pass
-    candidates = [...learnedVocab];
+    candidates = [...uniqueLearned];
     cycleReset = excludeIds.size > 0;
   }
 
@@ -73,7 +87,6 @@ function buildExtraQueue(
       if (Math.abs(db - da) > 0.25) return db - da;
       return (vocabProgress[b.id]?.reps ?? 0) - (vocabProgress[a.id]?.reps ?? 0);
     });
-    // Shuffle the chosen slice so order isn't rigid, while never reusing excluded words
     return { items: shuffle(ordered.slice(0, targetSize)), cycleReset };
   }
 
@@ -96,16 +109,8 @@ function buildExtraQueue(
     return { items: shuffle(topSlice).slice(0, targetSize), cycleReset };
   }
 
-  // 'all-learned'
   return { items: shuffle(candidates).slice(0, targetSize), cycleReset };
 }
-
-const MODE_LABELS: Record<ExtraPracticeMode, string> = {
-  hardest: '高難度已學字強化',
-  recent: '今日／近期已學字複習',
-  'all-learned': '全部已學字隨機加練',
-  quiz: '已學單字・聽音四選一快刷',
-};
 
 export function VocabExtraPractice({
   mode,
@@ -121,29 +126,29 @@ export function VocabExtraPractice({
   onSwitchMode,
 }: Props) {
   const seenInSessionRef = useRef<Set<string>>(new Set());
-  const lastGestureSpokenRef = useRef<string | null>(null);
+  const lastSpokenKeyRef = useRef<string | null>(null);
+
   const [roundKey, setRoundKey] = useState(0);
   const [cycleResetNotice, setCycleResetNotice] = useState(false);
   const [uniqueSessionCount, setUniqueSessionCount] = useState(0);
-  const [queue, setQueue] = useState<VocabWord[]>(() =>
-    buildExtraQueue(mode, learnedVocab, state.vocabProgress, seenInSessionRef.current).items
+
+  // Strictly unique snapshotted deck for this round (each word appears ONCE!)
+  const [deck, setDeck] = useState<VocabWord[]>(() =>
+    buildExtraDeck(mode, learnedVocab, state.vocabProgress, seenInSessionRef.current).items
   );
-  const [clearedCount, setClearedCount] = useState(0);
-  const [retryCountMap, setRetryCountMap] = useState<Record<string, number>>({});
-  const [loopedIds, setLoopedIds] = useState<string[]>([]);
+  const [index, setIndex] = useState(0);
+  const [missedInRound, setMissedInRound] = useState<VocabWord[]>([]);
   const [flipped, setFlipped] = useState(false);
   const [peekWord, setPeekWord] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
 
   // Quiz mode state
-  const [quizIndex, setQuizIndex] = useState(0);
   const [quizSelected, setQuizSelected] = useState<number | null>(null);
   const [quizScore, setQuizScore] = useState(0);
-  const [quizMissedWords, setQuizMissedWords] = useState<VocabWord[]>([]);
 
-  // Rebuild queue when mode or roundKey changes, excluding words already cleared this session
+  // Rebuild snapshotted deck ONLY when mode or roundKey changes
   useEffect(() => {
-    const { items, cycleReset } = buildExtraQueue(
+    const { items, cycleReset } = buildExtraDeck(
       mode,
       learnedVocab,
       state.vocabProgress,
@@ -154,23 +159,19 @@ export function VocabExtraPractice({
       setUniqueSessionCount(0);
     }
     setCycleResetNotice(cycleReset);
-    setQueue(items);
-    setClearedCount(0);
-    setRetryCountMap({});
-    setLoopedIds([]);
+    setDeck(items);
+    setIndex(0);
+    setMissedInRound([]);
     setFlipped(false);
     setPeekWord(false);
-    setQuizIndex(0);
     setQuizSelected(null);
     setQuizScore(0);
-    setQuizMissedWords([]);
-  }, [mode, roundKey, learnedVocab.length]);
+    lastSpokenKeyRef.current = null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, roundKey]);
 
-  const currentCard = mode === 'quiz' ? queue[quizIndex] || null : queue[0] || null;
-  const isFinished =
-    mode === 'quiz'
-      ? queue.length > 0 && quizIndex >= queue.length
-      : queue.length === 0 && clearedCount > 0;
+  const currentCard = deck[index] || null;
+  const isFinished = deck.length > 0 && index >= deck.length;
 
   const playAudio = useCallback(
     (text: string) => {
@@ -185,26 +186,28 @@ export function VocabExtraPractice({
     [accent, speechRate]
   );
 
-  // Auto-play audio when card changes (skip if already spoken synchronously inside tap gesture)
+  // Auto-play audio cleanly without overlapping gesture-triggered playback
   useEffect(() => {
     setFlipped(false);
     setPeekWord(false);
-    if (currentCard && autoPlayAudio) {
-      const key = `${currentCard.id}-${quizIndex}`;
-      if (lastGestureSpokenRef.current === key) {
-        lastGestureSpokenRef.current = null;
-        return;
-      }
-      const t = window.setTimeout(() => playAudio(currentCard.word), 180);
-      return () => {
-        window.clearTimeout(t);
-        stopSpeaking();
-      };
+    if (!currentCard || !autoPlayAudio) {
+      return () => stopSpeaking();
     }
-    return () => stopSpeaking();
-  }, [currentCard?.id, quizIndex, autoPlayAudio, playAudio]);
+    const key = `${roundKey}:${index}:${currentCard.id}`;
+    if (lastSpokenKeyRef.current === key) {
+      return;
+    }
+    lastSpokenKeyRef.current = key;
+    const t = window.setTimeout(() => playAudio(currentCard.word), 160);
+    return () => {
+      window.clearTimeout(t);
+    };
+  }, [currentCard?.id, index, roundKey, autoPlayAudio, playAudio]);
 
-  // Generate 4 choices for quiz mode
+  // Cleanup audio on unmount
+  useEffect(() => () => stopSpeaking(), []);
+
+  // Deterministic 4 choices for quiz mode
   const quizOptions = useMemo(() => {
     if (mode !== 'quiz' || !currentCard) return [];
     const distractors = shuffle(
@@ -215,58 +218,44 @@ export function VocabExtraPractice({
     return shuffle([currentCard, ...distractors]);
   }, [mode, currentCard?.id, allVocab]);
 
-  const handleFlashcardPass = useCallback(() => {
-    if (!currentCard) return;
-    const nextCard = queue[1] || null;
-    seenInSessionRef.current.add(currentCard.id);
-    setUniqueSessionCount(seenInSessionRef.current.size);
-    onLogExtraReview(currentCard.id, false);
-    setClearedCount((c) => c + 1);
-    setQueue((prev) => prev.slice(1));
-
-    if (autoPlayAudio && nextCard) {
-      lastGestureSpokenRef.current = `${nextCard.id}-${quizIndex}`;
-      playAudio(nextCard.word);
-    } else {
-      stopSpeaking();
-    }
-  }, [currentCard, queue, quizIndex, autoPlayAudio, playAudio, onLogExtraReview]);
-
-  const handleFlashcardAgain = useCallback(
-    (scheduleTomorrow = false) => {
-      if (!currentCard) return;
-      const nextCard = queue[1] || null;
-      const prevRetries = retryCountMap[currentCard.id] || 0;
-      const nextRetries = prevRetries + 1;
-      setRetryCountMap((prev) => ({ ...prev, [currentCard.id]: nextRetries }));
-      setLoopedIds((prev) => (prev.includes(currentCard.id) ? prev : [...prev, currentCard.id]));
-
-      // Cap in-round retries at 2 per word: on 2nd miss, schedule tomorrow & move on to avoid repetition fatigue
-      if (nextRetries >= 2 || scheduleTomorrow) {
-        seenInSessionRef.current.add(currentCard.id);
-        setUniqueSessionCount(seenInSessionRef.current.size);
-        onLogExtraReview(currentCard.id, true);
-        setClearedCount((c) => c + 1);
-        setQueue((prev) => prev.slice(1));
-      } else {
-        onLogExtraReview(currentCard.id, false);
-        setQueue((prev) => {
-          const [head, ...rest] = prev;
-          if (!head) return prev;
-          // Space retry 7 cards apart instead of 4 so it doesn't feel immediately repetitive
-          const insertAt = Math.min(rest.length, 7);
-          return [...rest.slice(0, insertAt), head, ...rest.slice(insertAt)];
-        });
-      }
+  const advanceToNext = useCallback(
+    (nextIndex: number) => {
+      const nextCard = deck[nextIndex] || null;
+      setIndex(nextIndex);
+      setFlipped(false);
+      setPeekWord(false);
+      setQuizSelected(null);
 
       if (autoPlayAudio && nextCard) {
-        lastGestureSpokenRef.current = `${nextCard.id}-${quizIndex}`;
+        lastSpokenKeyRef.current = `${roundKey}:${nextIndex}:${nextCard.id}`;
         playAudio(nextCard.word);
       } else {
         stopSpeaking();
       }
     },
-    [currentCard, queue, quizIndex, autoPlayAudio, playAudio, onLogExtraReview, retryCountMap]
+    [deck, roundKey, autoPlayAudio, playAudio]
+  );
+
+  const handleFlashcardPass = useCallback(() => {
+    if (!currentCard) return;
+    seenInSessionRef.current.add(currentCard.id);
+    setUniqueSessionCount(seenInSessionRef.current.size);
+    onLogExtraReview(currentCard.id, false);
+    advanceToNext(index + 1);
+  }, [currentCard, index, onLogExtraReview, advanceToNext]);
+
+  const handleFlashcardMiss = useCallback(
+    (scheduleTomorrow = false) => {
+      if (!currentCard) return;
+      seenInSessionRef.current.add(currentCard.id);
+      setUniqueSessionCount(seenInSessionRef.current.size);
+      onLogExtraReview(currentCard.id, scheduleTomorrow);
+      setMissedInRound((prev) =>
+        prev.some((w) => w.id === currentCard.id) ? prev : [...prev, currentCard]
+      );
+      advanceToNext(index + 1);
+    },
+    [currentCard, index, onLogExtraReview, advanceToNext]
   );
 
   const handleQuizSelect = useCallback(
@@ -281,24 +270,24 @@ export function VocabExtraPractice({
       if (correct) {
         setQuizScore((s) => s + 1);
       } else {
-        setQuizMissedWords((prev) => [...prev, currentCard]);
+        setMissedInRound((prev) => [...prev, currentCard]);
       }
     },
     [quizSelected, currentCard, quizOptions, onLogExtraReview]
   );
 
-  const handleQuizNext = useCallback(() => {
-    const nextIdx = quizIndex + 1;
-    const nextCard = queue[nextIdx] || null;
+  const startMissedOnlyRound = () => {
+    if (missedInRound.length === 0) return;
+    const retryDeck = shuffle(deduplicateWords(missedInRound));
+    setDeck(retryDeck);
+    setIndex(0);
+    setMissedInRound([]);
+    setFlipped(false);
+    setPeekWord(false);
     setQuizSelected(null);
-    setQuizIndex(nextIdx);
-    if (autoPlayAudio && nextCard) {
-      lastGestureSpokenRef.current = `${nextCard.id}-${nextIdx}`;
-      playAudio(nextCard.word);
-    } else {
-      stopSpeaking();
-    }
-  }, [quizIndex, queue, autoPlayAudio, playAudio]);
+    setQuizScore(0);
+    lastSpokenKeyRef.current = null;
+  };
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -314,7 +303,7 @@ export function VocabExtraPractice({
           handleQuizSelect(Number(e.key) - 1);
         } else if (quizSelected !== null && (e.code === 'Space' || e.code === 'Enter')) {
           e.preventDefault();
-          handleQuizNext();
+          advanceToNext(index + 1);
         }
       } else {
         if (e.code === 'Space') {
@@ -322,7 +311,7 @@ export function VocabExtraPractice({
           setFlipped((f) => !f);
         } else if (flipped && e.key === '1') {
           e.preventDefault();
-          handleFlashcardAgain(false);
+          handleFlashcardMiss(true);
         } else if (flipped && e.key === '2') {
           e.preventDefault();
           handleFlashcardPass();
@@ -337,11 +326,12 @@ export function VocabExtraPractice({
     mode,
     flipped,
     quizSelected,
+    index,
     playAudio,
-    handleFlashcardAgain,
+    handleFlashcardMiss,
     handleFlashcardPass,
     handleQuizSelect,
-    handleQuizNext,
+    advanceToNext,
   ]);
 
   if (learnedVocab.length === 0) {
@@ -362,158 +352,154 @@ export function VocabExtraPractice({
   }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-4">
-      {/* Top Banner */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3">
-        <div className="flex items-center gap-2">
+    <div className="mx-auto flex max-w-2xl flex-col gap-2.5 md:gap-4">
+      {/* Compact Top Bar: Mode Switcher + Progress */}
+      <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-2xl border border-amber-200 bg-amber-50/70 px-3 py-2">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => {
               stopSpeaking();
               onExit();
             }}
-            className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-50"
+            className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-50"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            返回排程
+            排程
           </button>
-          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-950">
-            <Flame className="h-3.5 w-3.5 text-amber-600" />
-            自由加練：{MODE_LABELS[mode]}
-          </span>
+          <div className="flex items-center gap-1">
+            {(
+              [
+                { id: 'hardest', label: '高難度', icon: Flame },
+                { id: 'recent', label: '近期', icon: RotateCcw },
+                { id: 'all-learned', label: '隨機', icon: Shuffle },
+                { id: 'quiz', label: '四選一', icon: Zap },
+              ] as const
+            ).map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onSwitchMode(item.id)}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
+                    mode === item.id
+                      ? 'bg-stone-900 text-white'
+                      : 'bg-white/80 text-stone-600 hover:bg-white'
+                  }`}
+                >
+                  <Icon className="h-3 w-3" />
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
-        <span className="font-mono-num rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
-          不重複進度：{uniqueSessionCount} / {learnedVocab.length} 字
+        <span className="font-mono-num hidden rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 sm:inline-block">
+          累計不重複：{uniqueSessionCount}/{learnedVocab.length}
         </span>
       </div>
 
       {cycleResetNotice && (
-        <div className="rounded-2xl border border-teal-200 bg-teal-50 px-4 py-2.5 text-xs font-medium text-teal-900">
-          你已完整不重複複習完一輪全部 {learnedVocab.length} 個已學單字！已為你重洗全新一輪。
+        <div className="rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-medium text-teal-900">
+          已不重複複習完一輪全部 {learnedVocab.length} 個已學單字！已重洗全新一輪。
         </div>
       )}
 
-      {/* Mode Quick Switcher */}
-      <div className="flex flex-wrap gap-1.5">
-        {(
-          [
-            { id: 'hardest', label: '高難度強化', icon: Flame },
-            { id: 'recent', label: '今日／近期舊字', icon: RotateCcw },
-            { id: 'all-learned', label: '隨機抽舊字', icon: Shuffle },
-            { id: 'quiz', label: '聽音四選一', icon: Zap },
-          ] as const
-        ).map((item) => {
-          const Icon = item.icon;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => onSwitchMode(item.id)}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-                mode === item.id
-                  ? 'bg-stone-900 text-white'
-                  : 'border border-stone-200 bg-white text-stone-600 hover:bg-stone-100'
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              {item.label}
-            </button>
-          );
-        })}
-      </div>
-
       {/* FINISHED SUMMARY */}
       {isFinished ? (
-        <div className="rounded-3xl border border-emerald-200 bg-white p-7 text-center shadow-xs">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600">
-            <CheckCircle2 className="h-8 w-8" />
+        <div className="rounded-3xl border border-emerald-200 bg-white p-6 text-center shadow-xs sm:p-7">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600">
+            <CheckCircle2 className="h-7 w-7" />
           </div>
-          <h2 className="mt-4 text-xl font-bold text-stone-900">本輪自由加練完成！</h2>
+          <h2 className="mt-3 text-lg font-bold text-stone-900 sm:text-xl">
+            本輪自由加練完成（{deck.length} 字零重複）！
+          </h2>
 
           {mode === 'quiz' ? (
-            <>
-              <div className="mt-4 inline-flex items-baseline gap-2 rounded-2xl bg-stone-50 px-6 py-3">
-                <span className="font-mono-num text-3xl font-extrabold text-teal-700">
-                  {Math.round((quizScore / Math.max(1, queue.length)) * 100)}%
-                </span>
-                <span className="text-xs text-stone-500">
-                  （答對 {quizScore} / {queue.length} 題）
-                </span>
-              </div>
-              {quizMissedWords.length > 0 && (
-                <div className="mt-4 rounded-2xl border border-rose-200 bg-rose-50/60 p-4 text-left">
-                  <div className="text-xs font-bold text-rose-900">
-                    本輪答錯（已自動排進明天 FSRS 加強複習）：
-                  </div>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {quizMissedWords.map((w) => (
-                      <span
-                        key={w.id}
-                        className="rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-rose-800 ring-1 ring-rose-200"
-                      >
-                        {w.word} — {w.meaning}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </>
+            <div className="mt-3 inline-flex items-baseline gap-2 rounded-2xl bg-stone-50 px-5 py-2.5">
+              <span className="font-mono-num text-2xl font-extrabold text-teal-700">
+                {Math.round((quizScore / Math.max(1, deck.length)) * 100)}%
+              </span>
+              <span className="text-xs text-stone-500">
+                （答對 {quizScore} / {deck.length} 題）
+              </span>
+            </div>
           ) : (
-            <p className="mt-2 text-sm text-stone-600">
-              這輪共鞏固了 <strong className="font-mono-num text-teal-700">{clearedCount}</strong> 個已學單字
-              {loopedIds.length > 0
-                ? `（其中 ${loopedIds.length} 個不熟字透過本輪迴圈成功記起來了！）`
-                : '，記憶非常穩固！'}
+            <p className="mt-2 text-xs text-stone-600 sm:text-sm">
+              本輪記熟 <strong className="font-mono-num text-emerald-700">{deck.length - missedInRound.length}</strong> 字，不熟{' '}
+              <strong className="font-mono-num text-rose-600">{missedInRound.length}</strong> 字（累計不重複 {uniqueSessionCount}/{learnedVocab.length} 字）。
             </p>
           )}
 
-          <div className="mt-6 flex flex-wrap justify-center gap-2.5">
+          {missedInRound.length > 0 && (
+            <div className="mt-4 rounded-2xl border border-rose-200 bg-rose-50/60 p-3.5 text-left">
+              <div className="text-xs font-bold text-rose-900">
+                本輪不熟清單（已排進明天加強）：
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {missedInRound.map((w) => (
+                  <span
+                    key={w.id}
+                    className="rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-rose-800 ring-1 ring-rose-200"
+                  >
+                    {w.word} — {w.meaning}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="mt-5 flex flex-wrap justify-center gap-2.5">
+            {missedInRound.length > 0 && (
+              <button
+                type="button"
+                onClick={startMissedOnlyRound}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-rose-700 sm:text-sm"
+              >
+                <RotateCcw className="h-4 w-4" />
+                只重練本輪不熟的 {missedInRound.length} 字
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setRoundKey((k) => k + 1)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-800"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-teal-800 sm:text-sm"
             >
               <RotateCw className="h-4 w-4" />
-              還有動力！再來一輪加練
-            </button>
-            <button
-              type="button"
-              onClick={() => onSwitchMode(mode === 'quiz' ? 'hardest' : 'quiz')}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-4 py-2.5 text-sm font-semibold text-stone-700 hover:bg-stone-100"
-            >
-              {mode === 'quiz' ? '換成翻卡強化高難度字' : '換玩聽音四選一快刷'}
+              繼續下一輪全新舊字
             </button>
           </div>
         </div>
       ) : currentCard && mode === 'quiz' ? (
-        /* ===== 4-CHOICE LISTENING QUIZ MODE ===== */
-        <div className="overflow-hidden rounded-3xl border border-stone-200 bg-white p-6 shadow-sm sm:p-7">
+        /* ===== 4-CHOICE LISTENING QUIZ (SINGLE-SCREEN MOBILE) ===== */
+        <div className="flex h-[calc(100dvh-14.5rem)] min-h-[400px] max-h-[600px] flex-col justify-between overflow-hidden rounded-3xl border border-stone-200 bg-white p-4 shadow-sm sm:p-6 md:h-auto md:max-h-none">
           <div className="flex items-center justify-between text-xs text-stone-500">
-            <span className="inline-flex items-center gap-1.5 font-semibold text-teal-800">
+            <span className="inline-flex items-center gap-1 font-semibold text-teal-800">
               <Zap className="h-3.5 w-3.5 text-amber-500" />
-              聽音四選一快刷
+              聽音四選一
             </span>
             <span className="font-mono-num">
-              第 {quizIndex + 1} / {queue.length} 題｜答對 {quizScore}
+              {index + 1} / {deck.length}｜對 {quizScore}
             </span>
           </div>
 
-          <div className="mt-5 flex flex-col items-center text-center">
+          <div className="my-2 flex flex-col items-center text-center">
             <button
               type="button"
               onClick={() => playAudio(currentCard.word)}
-              className={`flex h-20 w-20 items-center justify-center rounded-full border-2 transition active:scale-95 ${
+              className={`flex h-16 w-16 items-center justify-center rounded-full border-2 transition active:scale-95 sm:h-20 sm:w-20 ${
                 isSpeaking
                   ? 'border-teal-500 bg-teal-600 text-white shadow-lg shadow-teal-600/20'
                   : 'border-teal-200 bg-teal-50 text-teal-700 hover:bg-teal-100'
               }`}
               aria-label="播放單字發音"
             >
-              <Volume2 className="h-8 w-8" />
+              <Volume2 className="h-7 w-7 sm:h-8 sm:w-8" />
             </button>
 
             {quizSelected !== null || !listeningFirst || peekWord ? (
-              <div className="mt-4">
+              <div className="mt-2.5">
                 <span className="text-2xl font-extrabold text-stone-900 sm:text-3xl">
                   {currentCard.word}
                 </span>
@@ -525,15 +511,15 @@ export function VocabExtraPractice({
               <button
                 type="button"
                 onClick={() => setPeekWord(true)}
-                className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-stone-50 px-3 py-1 text-xs font-medium text-stone-600 hover:bg-stone-100"
+                className="mt-2.5 inline-flex items-center gap-1 rounded-full border border-stone-200 bg-stone-50 px-3 py-1 text-xs font-medium text-stone-600"
               >
                 <Eye className="h-3.5 w-3.5" />
-                偷看英文拼字
+                偷看拼字
               </button>
             )}
           </div>
 
-          <div className="mt-6 grid gap-2.5 sm:grid-cols-2">
+          <div className="grid gap-2 sm:grid-cols-2">
             {quizOptions.map((opt, idx) => {
               const isPicked = quizSelected === idx;
               const isCorrectOpt = opt.id === currentCard.id;
@@ -555,12 +541,12 @@ export function VocabExtraPractice({
                   type="button"
                   disabled={quizSelected !== null}
                   onClick={() => handleQuizSelect(idx)}
-                  className={`flex items-center gap-3 rounded-2xl border p-4 text-left text-sm transition ${btnClass}`}
+                  className={`flex items-center gap-2.5 rounded-2xl border px-3.5 py-3 text-left text-sm transition ${btnClass}`}
                 >
                   <span className="font-mono-num flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-stone-100 text-xs font-bold text-stone-600">
                     {idx + 1}
                   </span>
-                  <span className="flex-1">{opt.meaning}</span>
+                  <span className="flex-1 leading-snug">{opt.meaning}</span>
                   {quizSelected !== null && isCorrectOpt && (
                     <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
                   )}
@@ -572,33 +558,34 @@ export function VocabExtraPractice({
             })}
           </div>
 
-          {quizSelected !== null && (
-            <div className="mt-5 space-y-3 border-t border-stone-100 pt-4">
-              <div className="rounded-xl bg-stone-50 p-3 text-xs leading-relaxed text-stone-700">
-                <div className="font-semibold text-stone-900">{currentCard.example}</div>
-                <div className="mt-0.5 text-stone-500">{currentCard.exampleZh}</div>
-              </div>
+          <div className="mt-3 shrink-0">
+            {quizSelected !== null ? (
               <button
                 type="button"
-                onClick={handleQuizNext}
+                onClick={() => advanceToNext(index + 1)}
                 className="w-full rounded-2xl bg-stone-900 py-3.5 text-sm font-bold text-white hover:bg-stone-800"
               >
-                {quizIndex + 1 < queue.length ? '下一題（Enter）' : '查看本輪測驗結果'}
+                {index + 1 < deck.length ? '下一題' : '查看本輪結果'}
               </button>
-            </div>
-          )}
+            ) : (
+              <div className="py-2 text-center text-[11px] text-stone-400">
+                聽完發音直接點選正確中文義
+              </div>
+            )}
+          </div>
         </div>
       ) : currentCard ? (
-        /* ===== FLASHCARD EXTRA CRAM MODE ===== */
-        <div className="overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-sm">
-          <div className="flex items-center justify-between border-b border-stone-100 px-5 py-3.5">
-            <div className="flex flex-wrap items-center gap-2">
+        /* ===== SINGLE-SCREEN FLASHCARD EXTRA MODE ===== */
+        <div className="flex h-[calc(100dvh-14.5rem)] min-h-[400px] max-h-[600px] flex-col overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-sm md:h-auto md:max-h-none">
+          {/* Card Header */}
+          <div className="flex shrink-0 items-center justify-between border-b border-stone-100 px-4 py-2.5 sm:px-5">
+            <div className="flex items-center gap-1.5">
               <span
-                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
                   VOCAB_CATEGORY_META[currentCard.category].badgeClass
                 }`}
               >
-                {VOCAB_CATEGORY_META[currentCard.category].label}
+                {VOCAB_CATEGORY_META[currentCard.category].short}
               </span>
               <span
                 className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
@@ -607,53 +594,49 @@ export function VocabExtraPractice({
               >
                 {VOCAB_LEVEL_META[currentCard.level ?? 'basic'].short}
               </span>
-              {state.vocabProgress[currentCard.id] && (
-                <span className="font-mono-num rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-                  難度 {state.vocabProgress[currentCard.id].difficulty.toFixed(1)}
-                </span>
-              )}
             </div>
-            <span className="font-mono-num text-xs text-stone-400">
-              本輪剩 {queue.length} 張｜已過關 {clearedCount}
+            <span className="font-mono-num text-xs font-semibold text-stone-500">
+              {index + 1} / {deck.length}
             </span>
           </div>
 
-          <div className="p-6 sm:p-8">
+          {/* Card Content (Fits cleanly inside viewport) */}
+          <div className="flex flex-1 flex-col justify-center overflow-y-auto overscroll-contain px-5 py-4 sm:p-7">
             <div className="flex flex-col items-center text-center">
               <button
                 type="button"
                 onClick={() => playAudio(currentCard.word)}
-                className={`flex h-20 w-20 items-center justify-center rounded-full border-2 transition active:scale-95 ${
+                className={`flex h-16 w-16 items-center justify-center rounded-full border-2 transition active:scale-95 sm:h-20 sm:w-20 ${
                   isSpeaking
                     ? 'border-teal-500 bg-teal-600 text-white shadow-lg shadow-teal-600/20'
                     : 'border-teal-200 bg-teal-50 text-teal-700 hover:bg-teal-100'
                 }`}
                 aria-label="播放單字發音"
               >
-                <Volume2 className="h-8 w-8" />
+                <Volume2 className="h-7 w-7 sm:h-8 sm:w-8" />
               </button>
 
               {!flipped && listeningFirst && !peekWord ? (
-                <div className="mt-5 space-y-3">
+                <div className="mt-4 space-y-2.5">
                   <div className="inline-flex items-center gap-1.5 text-sm font-semibold text-stone-700">
                     <Headphones className="h-4 w-4 text-teal-700" />
-                    聽發音回想這個你背過的單字
+                    聽發音回想字義
                   </div>
                   <div>
                     <button
                       type="button"
                       onClick={() => setPeekWord(true)}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-stone-50 px-3.5 py-1.5 text-xs font-medium text-stone-600 hover:bg-stone-100"
+                      className="inline-flex items-center gap-1 rounded-full border border-stone-200 bg-stone-50 px-3 py-1 text-xs font-medium text-stone-600"
                     >
                       <Eye className="h-3.5 w-3.5" />
-                      偷看英文拼字
+                      偷看拼字
                     </button>
                   </div>
                 </div>
               ) : (
-                <div className="mt-5">
+                <div className="mt-3">
                   <div className="flex flex-wrap items-baseline justify-center gap-2">
-                    <span className="text-3xl font-extrabold text-stone-900 sm:text-4xl">
+                    <span className="text-2xl font-extrabold text-stone-900 sm:text-4xl">
                       {currentCard.word}
                     </span>
                     <span className="rounded-md bg-stone-100 px-2 py-0.5 text-xs font-semibold text-stone-600">
@@ -664,7 +647,7 @@ export function VocabExtraPractice({
                     <button
                       type="button"
                       onClick={() => setPeekWord(false)}
-                      className="mt-2 inline-flex items-center gap-1 text-xs text-stone-400"
+                      className="mt-1.5 inline-flex items-center gap-1 text-xs text-stone-400"
                     >
                       <EyeOff className="h-3 w-3" />
                       隱藏拼字
@@ -674,28 +657,32 @@ export function VocabExtraPractice({
               )}
             </div>
 
-            {flipped ? (
-              <div className="mt-7 space-y-4 border-t border-stone-100 pt-6">
+            {flipped && (
+              <div className="mt-4 space-y-3 border-t border-stone-100 pt-4">
                 <div className="text-center">
-                  <div className="text-2xl font-bold text-teal-800">{currentCard.meaning}</div>
-                  <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-900">
-                    <BookMarked className="h-3.5 w-3.5 text-amber-600" />
-                    常考搭配：{currentCard.collocation}
+                  <div className="text-xl font-bold text-teal-800 sm:text-2xl">
+                    {currentCard.meaning}
+                  </div>
+                  <div className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
+                    <BookMarked className="h-3 w-3 text-amber-600" />
+                    {currentCard.collocation}
                   </div>
                 </div>
 
-                <div className="rounded-2xl border border-stone-200 bg-[#FAF9F6] p-4">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="text-sm font-medium text-stone-900">
+                <div className="rounded-2xl border border-stone-200 bg-[#FAF9F6] p-3">
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="space-y-0.5">
+                      <div className="text-xs font-medium leading-relaxed text-stone-900 sm:text-sm">
                         {currentCard.example}
                       </div>
-                      <div className="text-xs text-stone-500">{currentCard.exampleZh}</div>
+                      <div className="text-[11px] text-stone-500 sm:text-xs">
+                        {currentCard.exampleZh}
+                      </div>
                     </div>
                     <button
                       type="button"
                       onClick={() => playAudio(currentCard.example)}
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-stone-200 bg-white text-teal-700 hover:bg-teal-50"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-stone-200 bg-white text-teal-700 hover:bg-teal-50"
                       title="朗讀例句"
                     >
                       <Volume2 className="h-4 w-4" />
@@ -704,56 +691,45 @@ export function VocabExtraPractice({
                 </div>
 
                 {currentCard.synonymTip && (
-                  <div className="flex items-start gap-2 rounded-xl bg-teal-50/70 px-3.5 py-2.5 text-xs text-teal-900">
+                  <div className="flex items-start gap-1.5 rounded-xl bg-teal-50/70 px-3 py-2 text-[11px] text-teal-900">
                     <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-700" />
                     <span>{currentCard.synonymTip}</span>
                   </div>
                 )}
-
-                <div className="grid grid-cols-2 gap-2.5 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => handleFlashcardAgain(false)}
-                    className="flex flex-col items-center rounded-2xl border border-rose-200 bg-rose-50 px-3 py-3 text-rose-900 transition hover:bg-rose-100"
-                  >
-                    <span className="text-sm font-bold">沒記熟，這輪再考（1）</span>
-                    <span className="mt-0.5 text-[11px] opacity-75">
-                      {(retryCountMap[currentCard.id] || 0) >= 1
-                        ? '已重考過，點此直接排進明天'
-                        : '隔 7 張後再出現（最多重考 1 次）'}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleFlashcardPass}
-                    className="flex flex-col items-center rounded-2xl border border-emerald-200 bg-emerald-50 px-3 py-3 text-emerald-900 transition hover:bg-emerald-100"
-                  >
-                    <span className="text-sm font-bold">記熟了，過關！（2）</span>
-                    <span className="mt-0.5 text-[11px] opacity-75">維持原 FSRS 排程</span>
-                  </button>
-                </div>
-
-                <div className="text-center">
-                  <button
-                    type="button"
-                    onClick={() => handleFlashcardAgain(true)}
-                    className="text-xs font-medium text-stone-400 underline-offset-2 hover:text-rose-600 hover:underline"
-                  >
-                    完全忘光了？順便把它排進明天 FSRS 複習
-                  </button>
-                </div>
               </div>
-            ) : (
-              <div className="mt-8">
+            )}
+          </div>
+
+          {/* Fixed Bottom Thumb Action Dock (ZERO Scrolling Needed!) */}
+          <div className="shrink-0 border-t border-stone-100 bg-white p-3.5 sm:px-6 sm:py-4">
+            {flipped ? (
+              <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
-                  onClick={() => setFlipped(true)}
-                  className="flex w-full items-center justify-center gap-2 rounded-2xl bg-stone-900 px-5 py-4 text-sm font-bold text-white transition hover:bg-stone-800"
+                  onClick={() => handleFlashcardMiss(true)}
+                  className="flex flex-col items-center rounded-2xl border border-rose-200 bg-rose-50 px-3 py-3 text-rose-900 transition active:scale-[0.98] hover:bg-rose-100"
                 >
-                  <RotateCw className="h-4 w-4" />
-                  顯示字義與例句（Space）
+                  <span className="text-sm font-bold">還沒記熟（1）</span>
+                  <span className="mt-0.5 text-[11px] opacity-75">記進本輪清單＋明天複習</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleFlashcardPass}
+                  className="flex flex-col items-center rounded-2xl border border-emerald-200 bg-emerald-50 px-3 py-3 text-emerald-900 transition active:scale-[0.98] hover:bg-emerald-100"
+                >
+                  <span className="text-sm font-bold">記熟了！（2）</span>
+                  <span className="mt-0.5 text-[11px] opacity-75">過關、維持原排程</span>
                 </button>
               </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setFlipped(true)}
+                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-stone-900 px-5 py-3.5 text-sm font-bold text-white transition active:scale-[0.99] hover:bg-stone-800"
+              >
+                <RotateCw className="h-4 w-4" />
+                顯示字義與例句
+              </button>
             )}
           </div>
         </div>

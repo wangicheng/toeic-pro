@@ -11,6 +11,7 @@ import {
   Play,
   RotateCcw,
   Shuffle,
+  SlidersHorizontal,
   Sparkles,
   Square,
   Volume2,
@@ -112,6 +113,7 @@ export function PracticeView({
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selectedChoice, setSelectedChoice] = useState<number | null>(null);
   const [peekTextBeforeAnswer, setPeekTextBeforeAnswer] = useState(false);
+  const [showMobileAudioOpts, setShowMobileAudioOpts] = useState(false);
   const [activeSegmentId, setActiveSegmentId] = useState<string | null>(null);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
 
@@ -879,59 +881,84 @@ export function PracticeView({
         />
       </div>
 
-      {/* Audio Bar for Listening Questions */}
+      {/* Audio Bar for Listening Questions (Compact on Mobile to Avoid Vertical Scroll!) */}
       {isListening && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-stone-200 bg-white p-3">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                if (isPlayingAudio) {
-                  stopSpeaking();
-                  setIsPlayingAudio(false);
-                  setActiveSegmentId(null);
-                } else {
-                  playCurrentListening(currentQuestion);
-                }
-              }}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold text-white transition ${
-                isPlayingAudio
-                  ? 'bg-amber-600 hover:bg-amber-700'
-                  : 'bg-teal-700 hover:bg-teal-800'
-              }`}
-            >
-              {isPlayingAudio ? (
-                <>
-                  <Square className="h-3.5 w-3.5 fill-current" />
-                  停止播放
-                </>
-              ) : (
-                <>
-                  <Play className="h-3.5 w-3.5 fill-current" />
-                  播放整題音檔
-                </>
-              )}
-            </button>
-
-            {!isAnswered && (
+        <div className="space-y-2 rounded-2xl border border-stone-200 bg-white p-2.5 sm:p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setPeekTextBeforeAnswer((v) => !v)}
-                className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-xs font-medium text-stone-600 hover:bg-stone-100"
+                onClick={() => {
+                  if (isPlayingAudio) {
+                    stopSpeaking();
+                    setIsPlayingAudio(false);
+                    setActiveSegmentId(null);
+                  } else {
+                    playCurrentListening(currentQuestion);
+                  }
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold text-white transition ${
+                  isPlayingAudio
+                    ? 'bg-amber-600 hover:bg-amber-700'
+                    : 'bg-teal-700 hover:bg-teal-800'
+                }`}
               >
-                <Eye className="h-3.5 w-3.5" />
-                {peekTextBeforeAnswer ? '隱藏文字' : '卡住了看文字'}
+                {isPlayingAudio ? (
+                  <>
+                    <Square className="h-3.5 w-3.5 fill-current" />
+                    停止
+                  </>
+                ) : (
+                  <>
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                    播整題
+                  </>
+                )}
               </button>
-            )}
+
+              {!isAnswered && (
+                <button
+                  type="button"
+                  onClick={() => setPeekTextBeforeAnswer((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-2 text-xs font-medium text-stone-600 hover:bg-stone-100"
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                  {peekTextBeforeAnswer ? '藏文字' : '看文字'}
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowMobileAudioOpts((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-2 text-xs font-semibold text-stone-600 md:hidden"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              {speechRate}x
+            </button>
+
+            <div className="hidden md:block">
+              <AudioControlsBar
+                accent={accent}
+                rate={speechRate}
+                onChangeAccent={(a: AccentOption) => onUpdateSettings({ accent: a })}
+                onChangeRate={(r: SpeechRate) => onUpdateSettings({ speechRate: r })}
+                compact
+              />
+            </div>
           </div>
 
-          <AudioControlsBar
-            accent={accent}
-            rate={speechRate}
-            onChangeAccent={(a: AccentOption) => onUpdateSettings({ accent: a })}
-            onChangeRate={(r: SpeechRate) => onUpdateSettings({ speechRate: r })}
-            compact
-          />
+          {showMobileAudioOpts && (
+            <div className="border-t border-stone-100 pt-2 md:hidden">
+              <AudioControlsBar
+                accent={accent}
+                rate={speechRate}
+                onChangeAccent={(a: AccentOption) => onUpdateSettings({ accent: a })}
+                onChangeRate={(r: SpeechRate) => onUpdateSettings({ speechRate: r })}
+                compact
+              />
+            </div>
+          )}
         </div>
       )}
 
