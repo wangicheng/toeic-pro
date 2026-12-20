@@ -77,12 +77,8 @@ export function CloudSyncCard({
             )}
           </div>
           <div>
-            <h2 className="text-base font-bold text-stone-900">
-              手機・電腦免費雲端同步（私人 GitHub Gist）
-            </h2>
-            <p className="text-xs text-stone-500">
-              0 元、永不休眠、離線自動暫存，恢復連線後兩邊進度自動無衝突合併。
-            </p>
+            <h2 className="text-base font-bold text-stone-900">雲端同步（GitHub Gist）</h2>
+            <p className="text-xs text-stone-500">跨裝置自動合併進度</p>
           </div>
         </div>
 

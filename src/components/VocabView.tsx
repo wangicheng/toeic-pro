@@ -1,7 +1,5 @@
 import {
-  AlertTriangle,
   BookMarked,
-  CalendarClock,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -22,14 +20,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { VOCAB_CATEGORY_META, VOCAB_LEVEL_META } from '../data/vocab';
 import { createInitialProgress, isDue, previewAllRatings } from '../lib/fsrs';
-import {
-  ACCENT_LABELS,
-  getPreferHumanWordAudio,
-  getSpeechDiagnostics,
-  setPreferHumanWordAudio,
-  speakText,
-  stopSpeaking,
-} from '../lib/speech';
+import { ACCENT_LABELS, speakText, stopSpeaking } from '../lib/speech';
 import { getLocalDateKey, getOrCreateDaily, parseCustomVocabInput } from '../lib/storage';
 import type {
   AccentOption,
@@ -40,7 +31,6 @@ import type {
   VocabLevel,
   VocabWord,
 } from '../types/toeic';
-import { AudioControlsBar } from './AudioControlsBar';
 import { VocabExtraPractice, type ExtraPracticeMode } from './VocabExtraPractice';
 
 interface Props {
@@ -171,8 +161,6 @@ export function VocabView({
   const [flipped, setFlipped] = useState(false);
   const [peekWord, setPeekWord] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
-  const [preferMp3, setPreferMp3] = useState(() => getPreferHumanWordAudio());
-  const [showAudioHelp, setShowAudioHelp] = useState(false);
   const [extraBatchCount, setExtraBatchCount] = useState(0);
   const [searchText, setSearchText] = useState('');
   const [showImportModal, setShowImportModal] = useState(false);
@@ -533,212 +521,119 @@ export function VocabView({
         </div>
       </div>
 
-      {/* Collapsible Controls, Audio & Filter Drawer (Closed by default for zero-scroll mobile focus!) */}
+      {/* Clean Compact Settings & Filter Drawer (Dropdowns — Zero Pill Walls!) */}
       {showControlsDrawer && (
         <div className="space-y-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="text-xs font-bold text-stone-800">
-              總字庫 {allVocab.length} 字｜已學 {learnedTotal}｜穩定 {masteredTotal}
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-xs font-bold text-stone-700">
+              字庫 {allVocab.length} · 已學 {learnedTotal} · 穩定 {masteredTotal}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setShowImportModal(true)}
                 className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1 text-xs font-semibold text-stone-700 hover:bg-stone-100"
               >
                 <Plus className="h-3.5 w-3.5 text-teal-700" />
-                匯入自訂字
+                匯入
               </button>
               <button
                 type="button"
                 onClick={() => setShowControlsDrawer(false)}
                 className="rounded-lg p-1 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
-                aria-label="收合設定"
+                aria-label="收合"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
           </div>
 
-          <AudioControlsBar
-            accent={accent}
-            rate={speechRate}
-            onChangeAccent={(a: AccentOption) => onUpdateSettings({ accent: a })}
-            onChangeRate={(r: SpeechRate) => onUpdateSettings({ speechRate: r })}
-            compact
-          />
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <label className="space-y-1 text-[11px] font-semibold text-stone-500">
+              <span>口音</span>
+              <select
+                value={accent}
+                onChange={(e) => onUpdateSettings({ accent: e.target.value as AccentOption })}
+                className="w-full rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-2 text-xs font-semibold text-stone-800"
+              >
+                <option value="en-US">美式 US</option>
+                <option value="en-GB">英式 UK</option>
+                <option value="en-AU">澳式 AU</option>
+              </select>
+            </label>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() =>
-                onUpdateSettings({ listeningFirstVocab: !listeningFirstVocab })
-              }
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
-                listeningFirstVocab
-                  ? 'border-teal-200 bg-teal-50 text-teal-800'
-                  : 'border-stone-200 bg-stone-50 text-stone-700'
-              }`}
-            >
-              {listeningFirstVocab ? (
-                <>
-                  <Headphones className="h-3.5 w-3.5" />
-                  先聽音、後看字（開）
-                </>
-              ) : (
-                <>
-                  <Eye className="h-3.5 w-3.5" />
-                  看字＋發音模式
-                </>
-              )}
-            </button>
+            <label className="space-y-1 text-[11px] font-semibold text-stone-500">
+              <span>語速</span>
+              <select
+                value={speechRate}
+                onChange={(e) =>
+                  onUpdateSettings({ speechRate: Number(e.target.value) as SpeechRate })
+                }
+                className="font-mono-num w-full rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-2 text-xs font-semibold text-stone-800"
+              >
+                <option value={0.75}>0.75x</option>
+                <option value={0.9}>0.9x</option>
+                <option value={1.0}>1.0x</option>
+                <option value={1.15}>1.15x</option>
+              </select>
+            </label>
 
-            <button
-              type="button"
-              onClick={() => {
-                const next = !preferMp3;
-                setPreferMp3(next);
-                setPreferHumanWordAudio(next);
-                if (currentCard) playWordAudio(currentCard.word);
-              }}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
-                preferMp3
-                  ? 'border-amber-300 bg-amber-50 text-amber-900'
-                  : 'border-stone-200 bg-stone-50 text-stone-600 hover:bg-stone-100'
-              }`}
-              title="預設使用固定單一系統語音；若手機完全沒聲音可開啟線上 MP3 備援"
-            >
-              <Volume2 className="h-3.5 w-3.5" />
-              {preferMp3 ? '線上 MP3 備援（開）' : '系統固定語音（推薦）'}
-            </button>
+            <label className="space-y-1 text-[11px] font-semibold text-stone-500">
+              <span>程度</span>
+              <select
+                value={selectedLevel}
+                onChange={(e) => {
+                  setSelectedLevel(e.target.value as VocabLevel | 'all');
+                  setBrowseLimit(60);
+                }}
+                className="w-full rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-2 text-xs font-semibold text-stone-800"
+              >
+                <option value="all">全部 ({allVocab.length})</option>
+                {(['basic', 'target600', 'advanced'] as VocabLevel[]).map((lvl) => (
+                  <option key={lvl} value={lvl}>
+                    {VOCAB_LEVEL_META[lvl].short} ({levelCounts[lvl]})
+                  </option>
+                ))}
+              </select>
+            </label>
 
-            <button
-              type="button"
-              onClick={() => setShowAudioHelp((v) => !v)}
-              className="rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-500 hover:bg-stone-50"
-            >
-              發音診斷
-            </button>
+            <label className="space-y-1 text-[11px] font-semibold text-stone-500">
+              <span>主題</span>
+              <select
+                value={selectedCategory}
+                onChange={(e) => {
+                  setSelectedCategory(e.target.value as VocabCategory | 'all');
+                  setBrowseLimit(60);
+                }}
+                className="w-full rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-2 text-xs font-semibold text-stone-800"
+              >
+                <option value="all">全部主題</option>
+                {(Object.keys(VOCAB_CATEGORY_META) as VocabCategory[]).map((cat) => (
+                  <option key={cat} value={cat}>
+                    {VOCAB_CATEGORY_META[cat].label}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
 
-          {showAudioHelp && (() => {
-            const diag = getSpeechDiagnostics(accent);
-            return (
-              <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-950">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-bold">
-                    語音引擎：{diag.selectedVoiceName}（英文 {diag.englishVoices} 組）
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => playWordAudio('schedule')}
-                    className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-2.5 py-1 text-xs font-semibold text-white"
-                  >
-                    <Volume2 className="h-3 w-3" />
-                    測試發音
-                  </button>
-                </div>
-                <p className="mt-1.5 text-[11px] text-amber-900/85">
-                  已鎖定單一固定英文語音避免忽男忽女。若 iPhone 無聲請確認左側靜音鍵未開啟；若 Android 無英文語音包可點上方切換「線上 MP3 備援」。
-                </p>
-              </div>
-            );
-          })()}
-
-          {/* 3-Day FSRS Workload Forecast */}
-          {learnedTotal > 0 && (
-            <div
-              className={`flex flex-wrap items-center justify-between gap-1.5 rounded-xl border px-3 py-2 text-xs ${
-                dueForecast.heavyTomorrow
-                  ? 'border-amber-300 bg-amber-50 text-amber-950'
-                  : 'border-stone-200 bg-stone-50 text-stone-600'
-              }`}
-            >
-              <span className="inline-flex items-center gap-1.5 font-semibold">
-                {dueForecast.heavyTomorrow ? (
-                  <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
-                ) : (
-                  <CalendarClock className="h-3.5 w-3.5 text-teal-700" />
-                )}
-                到期預報：明天 {dueForecast.tomorrow} · 後天 {dueForecast.day2} · 3天後 {dueForecast.day3}
+          <div className="flex items-center justify-between border-t border-stone-100 pt-2.5 text-xs">
+            <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-stone-700">
+              <input
+                type="checkbox"
+                checked={listeningFirstVocab}
+                onChange={(e) =>
+                  onUpdateSettings({ listeningFirstVocab: e.target.checked })
+                }
+                className="h-4 w-4 accent-teal-700"
+              />
+              先聽音、後看字
+            </label>
+            {learnedTotal > 0 && (
+              <span className="font-mono-num text-[11px] text-stone-400">
+                明日到期 {dueForecast.tomorrow} 張
               </span>
-            </div>
-          )}
-
-          {/* Level Filter */}
-          <div className="space-y-1.5">
-            <div className="text-[11px] font-semibold text-stone-500">程度分級</div>
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedLevel('all');
-                  setBrowseLimit(60);
-                }}
-                className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
-                  selectedLevel === 'all'
-                    ? 'bg-stone-900 text-white'
-                    : 'bg-stone-100 text-stone-600'
-                }`}
-              >
-                全部 ({allVocab.length})
-              </button>
-              {(['basic', 'target600', 'advanced'] as VocabLevel[]).map((lvl) => (
-                <button
-                  key={lvl}
-                  type="button"
-                  onClick={() => {
-                    setSelectedLevel(lvl);
-                    setBrowseLimit(60);
-                  }}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
-                    selectedLevel === lvl
-                      ? 'bg-teal-700 text-white'
-                      : 'bg-stone-100 text-stone-600'
-                  }`}
-                >
-                  {VOCAB_LEVEL_META[lvl].short} ({levelCounts[lvl]})
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Category Filter */}
-          <div className="space-y-1.5">
-            <div className="text-[11px] font-semibold text-stone-500">主題分類</div>
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedCategory('all');
-                  setBrowseLimit(60);
-                }}
-                className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
-                  selectedCategory === 'all'
-                    ? 'bg-stone-900 text-white'
-                    : 'bg-stone-100 text-stone-600'
-                }`}
-              >
-                全部
-              </button>
-              {(Object.keys(VOCAB_CATEGORY_META) as VocabCategory[]).map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => {
-                    setSelectedCategory(cat);
-                    setBrowseLimit(60);
-                  }}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
-                    selectedCategory === cat
-                      ? 'bg-teal-700 text-white'
-                      : 'bg-stone-100 text-stone-600'
-                  }`}
-                >
-                  {VOCAB_CATEGORY_META[cat].short}
-                </button>
-              ))}
-            </div>
+            )}
           </div>
         </div>
       )}
@@ -912,7 +807,7 @@ export function VocabView({
                     className="flex w-full items-center justify-center gap-2 rounded-2xl bg-stone-900 px-5 py-3.5 text-sm font-bold text-white shadow-xs transition active:scale-[0.99] hover:bg-stone-800"
                   >
                     <RotateCw className="h-4 w-4" />
-                    <span>顯示字義與例句</span>
+                    <span>顯示答案</span>
                   </button>
                 )}
               </div>
@@ -924,10 +819,10 @@ export function VocabView({
                 <CheckCircle2 className="h-7 w-7" />
               </div>
               <h2 className="mt-3 text-lg font-bold text-stone-900 sm:text-xl">
-                本輪 {roundDeck.length} 張完成（全程零重複）！
+                本輪 {roundDeck.length} 字完成
               </h2>
-              <p className="mt-1.5 text-xs text-stone-600 sm:text-sm">
-                今日排程尚有 <strong className="font-mono-num text-teal-700">{remainingDueAndNew}</strong> 張待清。
+              <p className="mt-1 text-xs text-stone-500">
+                今日尚餘 <strong className="font-mono-num text-teal-700">{remainingDueAndNew}</strong> 字
               </p>
 
               {missedInRound.length > 0 && (
@@ -976,74 +871,57 @@ export function VocabView({
                 <CheckCircle2 className="h-7 w-7" />
               </div>
               <h2 className="mt-3 text-xl font-bold text-stone-900">
-                今日 FSRS 單字排程已清空！
+                今日排程已完成
               </h2>
-              <p className="mx-auto mt-1.5 max-w-md text-xs text-stone-600 sm:text-sm">
-                今天已完成 <strong className="font-mono-num text-teal-700">{todayAct.vocabReviewed}</strong> 次單字複習（含{' '}
-                <strong className="font-mono-num text-teal-700">{todayAct.vocabNew}</strong> 個新字）。
-                還有多餘動力？直接用<strong>已學單字強化模式</strong>（每輪零重複、不爆明日排程）：
+              <p className="mx-auto mt-1 text-xs text-stone-500">
+                今日複習 <strong className="font-mono-num text-teal-700">{todayAct.vocabReviewed}</strong> 次（新字 {todayAct.vocabNew}）
               </p>
 
               {allLearnedVocab.length > 0 && (
-                <div className="mt-5 grid gap-2.5 text-left sm:grid-cols-3">
+                <div className="mt-5 grid gap-2 text-left sm:grid-cols-3">
                   <button
                     type="button"
                     onClick={() => openExtraMode('hardest')}
-                    className="flex flex-col justify-between rounded-2xl border border-teal-200 bg-teal-50/70 p-3.5 transition hover:border-teal-400"
+                    className="rounded-2xl border border-teal-200 bg-teal-50/70 p-3.5 transition hover:border-teal-400"
                   >
                     <div className="flex items-center gap-1.5 text-xs font-bold text-teal-900">
                       <Flame className="h-4 w-4 text-amber-600" />
-                      高難度已學字強化
+                      高難度強化
                     </div>
-                    <p className="mt-1 text-[11px] text-teal-900/75">
-                      抽 20 個最難舊字不重複鞏固。
-                    </p>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => openExtraMode('recent')}
-                    className="flex flex-col justify-between rounded-2xl border border-stone-200 bg-[#FAF9F6] p-3.5 transition hover:border-teal-300"
+                    className="rounded-2xl border border-stone-200 bg-[#FAF9F6] p-3.5 transition hover:border-teal-300"
                   >
                     <div className="flex items-center gap-1.5 text-xs font-bold text-stone-900">
                       <RotateCcw className="h-4 w-4 text-teal-700" />
-                      複習今日／近期舊字
+                      複習近期舊字
                     </div>
-                    <p className="mt-1 text-[11px] text-stone-600">
-                      把剛背完的 20 字趁熱再刷一輪。
-                    </p>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => openExtraMode('quiz')}
-                    className="flex flex-col justify-between rounded-2xl border border-amber-200 bg-amber-50/60 p-3.5 transition hover:border-amber-400"
+                    className="rounded-2xl border border-amber-200 bg-amber-50/60 p-3.5 transition hover:border-amber-400"
                   >
                     <div className="flex items-center gap-1.5 text-xs font-bold text-amber-950">
                       <Zap className="h-4 w-4 text-amber-600" />
-                      聽音四選一快刷
+                      聽音四選一
                     </div>
-                    <p className="mt-1 text-[11px] text-amber-950/75">
-                      15 題快節奏聽音辨義小測驗。
-                    </p>
                   </button>
                 </div>
               )}
 
-              <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5 border-t border-stone-100 pt-4">
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2 border-t border-stone-100 pt-4">
                 <button
                   type="button"
                   onClick={() => setExtraBatchCount((n) => n + 10)}
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
-                    dueForecast.heavyTomorrow
-                      ? 'border-amber-300 bg-amber-50 text-amber-900'
-                      : 'border-stone-200 bg-white text-stone-700 hover:bg-stone-50'
-                  }`}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-50"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  {dueForecast.heavyTomorrow
-                    ? `仍要開 10 新字（明天已有 ${dueForecast.tomorrow} 張）`
-                    : '加開 10 個新單字'}
+                  加開 10 個新字
                 </button>
                 {missedInRound.length > 0 && (
                   <button
@@ -1051,7 +929,7 @@ export function VocabView({
                     onClick={startMissedRetryDeck}
                     className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-800"
                   >
-                    重練剛剛不熟的 {missedInRound.length} 字
+                    重練不熟的 {missedInRound.length} 字
                   </button>
                 )}
               </div>

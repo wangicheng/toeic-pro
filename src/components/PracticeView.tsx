@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   Clock,
   Eye,
-  Flame,
   Headphones,
   Layers,
   Play,
@@ -21,10 +20,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PART1_QUESTIONS } from '../data/part1';
 import { PART2_QUESTIONS } from '../data/part2';
 import { PART5_QUESTIONS } from '../data/part5';
-import { WEEK1_TRIAL_PLAN } from '../data/week1Plan';
 import {
   getPartCoverage,
-  getQuestionDifficulty,
   pickMixedSession,
   pickSmartQuestions,
   type DifficultyFilter,
@@ -44,8 +41,8 @@ import { Part1SceneIllustration } from './Part1SceneIllustration';
 import { RichText } from './RichText';
 
 export type PracticePreset =
-  | { kind: 'trial'; day: number }
   | { kind: 'part'; part: PracticePart }
+  | { kind: 'mixed' }
   | { kind: 'mistakes' };
 
 interface Props {
@@ -158,7 +155,7 @@ export function PracticeView({
           : part === 'part2'
           ? PART2_QUESTIONS
           : PART5_QUESTIONS;
-      const { questions, unseenCount } = pickSmartQuestions(
+      const { questions } = pickSmartQuestions(
         pool,
         state.attempts,
         count,
@@ -168,30 +165,24 @@ export function PracticeView({
 
       const partLabel =
         part === 'part1'
-          ? 'Part 1 照片描述'
+          ? 'Part 1'
           : part === 'part2'
-          ? 'Part 2 應答問題'
-          : 'Part 5 單句填空';
-      const diffLabel =
-        filter === 'advanced'
-          ? '600–700 進階'
-          : filter === 'core'
-          ? '基礎打底'
-          : '全難度';
-      const freshTag = unseenCount > 0 ? `含 ${unseenCount} 題全新` : '複習強化';
+          ? 'Part 2'
+          : 'Part 5';
 
-      startSession(
-        `${partLabel}｜${diffLabel}（${questions.length} 題・${freshTag}）`,
-        questions,
-        { type: 'part', part, count, filter }
-      );
+      startSession(`${partLabel}（${questions.length} 題）`, questions, {
+        type: 'part',
+        part,
+        count,
+        filter,
+      });
     },
     [state.attempts, startSession]
   );
 
   const launchMixed = useCallback(
     (count: 10 | 15, filter: DifficultyFilter) => {
-      const { questions, unseenCount } = pickMixedSession(
+      const { questions } = pickMixedSession(
         PART1_QUESTIONS,
         PART2_QUESTIONS,
         PART5_QUESTIONS,
@@ -200,17 +191,11 @@ export function PracticeView({
         filter
       );
       if (questions.length === 0) return;
-      const diffLabel =
-        filter === 'advanced'
-          ? '600–700 進階'
-          : filter === 'core'
-          ? '基礎打底'
-          : '全難度';
-      startSession(
-        `聽讀混搭實戰｜${diffLabel}（${questions.length} 題・含 ${unseenCount} 題全新）`,
-        questions,
-        { type: 'mixed', count, filter }
-      );
+      startSession(`聽讀混搭（${questions.length} 題）`, questions, {
+        type: 'mixed',
+        count,
+        filter,
+      });
     },
     [state.attempts, startSession]
   );
@@ -218,45 +203,14 @@ export function PracticeView({
   // Trigger preset when navigated from TodayView or ReviewView
   useEffect(() => {
     if (!initialPreset) return;
-    if (initialPreset.kind === 'trial') {
-      const plan = WEEK1_TRIAL_PLAN.find((d) => d.day === initialPreset.day);
-      if (plan) {
-        if (plan.practicePart === 'mixed') {
-          const { questions, unseenCount } = pickMixedSession(
-            PART1_QUESTIONS,
-            PART2_QUESTIONS,
-            PART5_QUESTIONS,
-            state.attempts,
-            10,
-            'all'
-          );
-          startSession(
-            `第 1 週 Day ${plan.day}｜聽讀混搭（含 ${unseenCount} 題全新）`,
-            questions,
-            { type: 'mixed', count: 10, filter: 'all' }
-          );
-        } else if (plan.practicePart !== 'review') {
-          const pool: PracticeQuestion[] =
-            plan.practicePart === 'part1'
-              ? PART1_QUESTIONS
-              : plan.practicePart === 'part2'
-              ? PART2_QUESTIONS
-              : PART5_QUESTIONS;
-          const { questions, unseenCount } = pickSmartQuestions(
-            pool,
-            state.attempts,
-            plan.practiceCount,
-            'all'
-          );
-          startSession(
-            `第 1 週 Day ${plan.day}｜${plan.subtitle}（含 ${unseenCount} 題全新）`,
-            questions,
-            { type: 'part', part: plan.practicePart, count: plan.practiceCount, filter: 'all' }
-          );
-        }
-      }
+    if (initialPreset.kind === 'mixed') {
+      launchMixed(10, difficultyFilter);
     } else if (initialPreset.kind === 'part') {
-      launchSmartPart(initialPreset.part, initialPreset.part === 'part1' ? 6 : 10, difficultyFilter);
+      launchSmartPart(
+        initialPreset.part,
+        initialPreset.part === 'part1' ? 6 : 8,
+        difficultyFilter
+      );
     } else if (initialPreset.kind === 'mistakes') {
       const unresolvedIds = Object.values(state.mistakes)
         .filter((m) => !m.resolved)
@@ -265,11 +219,11 @@ export function PracticeView({
         .map((id) => QUESTION_MAP.get(id))
         .filter((q): q is PracticeQuestion => Boolean(q));
       if (list.length > 0) {
-        startSession(`錯題專屬重練（${list.length} 題）`, list, { type: 'mistakes' });
+        startSession(`錯題重練（${list.length} 題）`, list, { type: 'mistakes' });
       }
     }
     onClearPreset();
-  }, [initialPreset, onClearPreset, startSession, launchSmartPart, difficultyFilter, state.attempts, state.mistakes]);
+  }, [initialPreset, onClearPreset, startSession, launchSmartPart, launchMixed, difficultyFilter, state.mistakes]);
 
   // Elapsed timer per active unanswered question
   useEffect(() => {
@@ -466,276 +420,134 @@ export function PracticeView({
     [state.attempts, difficultyFilter]
   );
 
-  // ===== LOBBY VIEW =====
+  // ===== LOBBY VIEW (Clean & Compact — Zero Pill Crowding) =====
   if (!sessionTitle || queue.length === 0) {
+    const partCards = [
+      {
+        part: 'part1' as const,
+        title: 'Part 1 照片描述',
+        cov: covP1,
+        counts: [6, 12],
+        barClass: 'bg-amber-500',
+        primaryClass: 'bg-teal-700 text-white hover:bg-teal-800',
+      },
+      {
+        part: 'part2' as const,
+        title: 'Part 2 應答問題',
+        cov: covP2,
+        counts: [8, 15],
+        barClass: 'bg-teal-600',
+        primaryClass: 'bg-teal-700 text-white hover:bg-teal-800',
+      },
+      {
+        part: 'part5' as const,
+        title: 'Part 5 單句填空',
+        cov: covP5,
+        counts: [8, 15],
+        barClass: 'bg-indigo-600',
+        primaryClass: 'bg-stone-900 text-white hover:bg-stone-800',
+      },
+    ];
+
     return (
-      <div className="space-y-5">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="space-y-4">
+        {/* Clean Single-Row Header + Difficulty Select */}
+        <div className="flex items-center justify-between gap-2">
           <div>
-            <h1 className="text-xl font-bold text-stone-900 sm:text-2xl">
-              分項智慧刷題（共 {ALL_QUESTIONS.length} 題庫）
-            </h1>
-            <p className="mt-0.5 text-xs text-stone-500">
-              自動優先抽取<strong>尚未寫過的新題</strong>，零重複；寫完後優先推送弱點題強化記憶。
+            <h1 className="text-lg font-bold text-stone-900 sm:text-xl">分項刷題</h1>
+            <p className="font-mono-num text-xs text-stone-500">
+              未練 {totalCov.unseen} / {totalCov.total} 題
             </p>
           </div>
-          <AudioControlsBar
-            accent={accent}
-            rate={speechRate}
-            onChangeAccent={(a: AccentOption) => onUpdateSettings({ accent: a })}
-            onChangeRate={(r: SpeechRate) => onUpdateSettings({ speechRate: r })}
-            compact
-          />
+
+          <select
+            value={difficultyFilter}
+            onChange={(e) => setDifficultyFilter(e.target.value as DifficultyFilter)}
+            aria-label="選擇難度"
+            className="rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs font-semibold text-stone-800 shadow-2xs"
+          >
+            <option value="all">全部難度（210 題）</option>
+            <option value="advanced">進階 600–700（150 題）</option>
+            <option value="core">基礎打底（60 題）</option>
+          </select>
         </div>
 
-        {/* Difficulty Filter Strip */}
-        <div className="flex flex-col gap-3 rounded-2xl border border-stone-200 bg-white p-3.5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="mr-1 inline-flex items-center gap-1 text-xs font-bold text-stone-700">
-              <Flame className="h-3.5 w-3.5 text-amber-600" />
-              難度區間：
-            </span>
-            {(
-              [
-                { id: 'advanced', label: '600–700 進階實戰 (150 題)' },
-                { id: 'all', label: '全部題庫 (210 題)' },
-                { id: 'core', label: '基礎打底 (60 題)' },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setDifficultyFilter(opt.id)}
-                className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-                  difficultyFilter === opt.id
-                    ? 'bg-teal-700 text-white shadow-2xs'
-                    : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-          <div className="font-mono-num text-xs text-stone-500">
-            此難度尚有 <strong className="text-teal-700">{totalCov.unseen}</strong> / {totalCov.total} 題全新未寫
-          </div>
-        </div>
-
-        {/* Smart Practice Decks */}
-        <div className="grid gap-4 md:grid-cols-3">
-          {/* Part 1 */}
-          <div className="flex flex-col justify-between rounded-2xl border border-stone-200 bg-white p-5 shadow-xs">
-            <div>
-              <div className="flex items-center justify-between">
-                <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-800">
-                  ★★★ 必拿 5/6
-                </span>
-                <span className="font-mono-num text-xs font-semibold text-teal-700">
-                  剩 {covP1.unseen} 題新題
-                </span>
-              </div>
-              <h2 className="mt-3 text-lg font-bold text-stone-900">Part 1 照片描述</h2>
-              <p className="mt-1.5 text-xs leading-relaxed text-stone-600">
-                24 組離線場景圖＋30 題高頻考法，專攻進行被動陷阱、靜態空間動詞（line / rest on / overlook）與高階同義詞。
-              </p>
-
-              {/* Coverage Bar */}
-              <div className="mt-4">
-                <div className="flex justify-between text-[11px] text-stone-500">
-                  <span>已刷進度</span>
-                  <span className="font-mono-num">
-                    {covP1.attempted} / {covP1.total} 題
-                  </span>
-                </div>
-                <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-stone-100">
-                  <div
-                    className="h-full rounded-full bg-amber-500 transition-all"
-                    style={{
-                      width: `${Math.round((covP1.attempted / Math.max(1, covP1.total)) * 100)}%`,
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-5 grid grid-cols-3 gap-1.5">
-              {[6, 10, 15].map((cnt, idx) => (
-                <button
-                  key={cnt}
-                  type="button"
-                  onClick={() => launchSmartPart('part1', cnt, difficultyFilter)}
-                  className={`rounded-xl px-2 py-2.5 text-xs font-semibold transition ${
-                    idx === 0
-                      ? 'bg-teal-700 text-white hover:bg-teal-800'
-                      : 'border border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100'
-                  }`}
-                >
-                  抽 {cnt} 題
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Part 2 */}
-          <div className="flex flex-col justify-between rounded-2xl border border-stone-200 bg-white p-5 shadow-xs">
-            <div>
-              <div className="flex items-center justify-between">
-                <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-xs font-bold text-teal-800">
-                  ★★★ 必拿 18–20/25
-                </span>
-                <span className="font-mono-num text-xs font-semibold text-teal-700">
-                  剩 {covP2.unseen} 題新題
-                </span>
-              </div>
-              <h2 className="mt-3 text-lg font-bold text-stone-900">Part 2 應答問題</h2>
-              <p className="mt-1.5 text-xs leading-relaxed text-stone-600">
-                90 題全語音實戰！重度強化 600–700 常見的無 Because 間接回答、反問句、職場陳述與一字多義/同音誘答。
-              </p>
-
-              <div className="mt-4">
-                <div className="flex justify-between text-[11px] text-stone-500">
-                  <span>已刷進度</span>
-                  <span className="font-mono-num">
-                    {covP2.attempted} / {covP2.total} 題
-                  </span>
-                </div>
-                <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-stone-100">
-                  <div
-                    className="h-full rounded-full bg-teal-600 transition-all"
-                    style={{
-                      width: `${Math.round((covP2.attempted / Math.max(1, covP2.total)) * 100)}%`,
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-5 grid grid-cols-3 gap-1.5">
-              {[8, 12, 20].map((cnt, idx) => (
-                <button
-                  key={cnt}
-                  type="button"
-                  onClick={() => launchSmartPart('part2', cnt, difficultyFilter)}
-                  className={`rounded-xl px-2 py-2.5 text-xs font-semibold transition ${
-                    idx === 0
-                      ? 'bg-teal-700 text-white hover:bg-teal-800'
-                      : 'border border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100'
-                  }`}
-                >
-                  抽 {cnt} 題
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Part 5 */}
-          <div className="flex flex-col justify-between rounded-2xl border border-stone-200 bg-white p-5 shadow-xs">
-            <div>
-              <div className="flex items-center justify-between">
-                <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-bold text-indigo-800">
-                  ★★★ 必拿 20–22/30
-                </span>
-                <span className="font-mono-num text-xs font-semibold text-teal-700">
-                  剩 {covP5.unseen} 題新題
-                </span>
-              </div>
-              <h2 className="mt-3 text-lg font-bold text-stone-900">Part 5 單句填空</h2>
-              <p className="mt-1.5 text-xs leading-relaxed text-stone-600">
-                90 題長句商務文法與語境字彙！涵蓋分詞、倒裝、虛擬語氣、連接副詞、長主詞一致與 650+ 核心固定搭配。
-              </p>
-
-              <div className="mt-4">
-                <div className="flex justify-between text-[11px] text-stone-500">
-                  <span>已刷進度</span>
-                  <span className="font-mono-num">
-                    {covP5.attempted} / {covP5.total} 題
-                  </span>
-                </div>
-                <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-stone-100">
-                  <div
-                    className="h-full rounded-full bg-indigo-600 transition-all"
-                    style={{
-                      width: `${Math.round((covP5.attempted / Math.max(1, covP5.total)) * 100)}%`,
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-5 grid grid-cols-3 gap-1.5">
-              {[8, 12, 20].map((cnt, idx) => (
-                <button
-                  key={cnt}
-                  type="button"
-                  onClick={() => launchSmartPart('part5', cnt, difficultyFilter)}
-                  className={`rounded-xl px-2 py-2.5 text-xs font-semibold transition ${
-                    idx === 0
-                      ? 'bg-stone-900 text-white hover:bg-stone-800'
-                      : 'border border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100'
-                  }`}
-                >
-                  抽 {cnt} 題
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Bottom Row: Mixed Exam Simulation + Mistake Retry */}
-        <div className="grid gap-4 md:grid-cols-2">
-          <div className="flex flex-col justify-between gap-4 rounded-2xl border border-teal-200 bg-teal-50/50 p-5 sm:flex-row sm:items-center">
-            <div>
-              <div className="flex items-center gap-2 text-sm font-bold text-teal-950">
-                <Shuffle className="h-4 w-4 text-teal-700" />
-                <span>聽讀混搭實戰（Part 1 + 2 + 5）</span>
-              </div>
-              <p className="mt-1 text-xs text-teal-900/80">
-                模擬真實考場從聽力切到閱讀的節奏感，自動優先抽取全新題目。
-              </p>
-            </div>
-            <div className="flex shrink-0 gap-2">
-              <button
-                type="button"
-                onClick={() => launchMixed(10, difficultyFilter)}
-                className="rounded-xl bg-teal-700 px-3.5 py-2.5 text-xs font-semibold text-white transition hover:bg-teal-800"
-              >
-                混搭 10 題
-              </button>
-              <button
-                type="button"
-                onClick={() => launchMixed(15, difficultyFilter)}
-                className="rounded-xl border border-teal-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-teal-800 transition hover:bg-teal-50"
-              >
-                混搭 15 題
-              </button>
-            </div>
-          </div>
-
-          <div className="flex flex-col justify-between gap-4 rounded-2xl border border-rose-200 bg-rose-50/60 p-5 sm:flex-row sm:items-center">
-            <div>
-              <div className="flex items-center gap-2 text-sm font-bold text-rose-900">
-                <RotateCcw className="h-4 w-4 text-rose-600" />
-                <span>錯題專屬迴圈重練</span>
-              </div>
-              <p className="mt-1 text-xs text-rose-800/80">
-                目前有 <strong className="font-mono-num">{unresolvedMistakeQuestions.length}</strong> 題待消滅錯題，週末集中清空提分最快。
-              </p>
-            </div>
-            <button
-              type="button"
-              disabled={unresolvedMistakeQuestions.length === 0}
-              onClick={() =>
-                startSession(
-                  `錯題專屬重練（${unresolvedMistakeQuestions.length} 題）`,
-                  unresolvedMistakeQuestions,
-                  { type: 'mistakes' }
-                )
-              }
-              className="shrink-0 rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-40"
+        {/* 3 Clean Part Cards */}
+        <div className="grid gap-3 md:grid-cols-3">
+          {partCards.map((card) => (
+            <div
+              key={card.part}
+              className="flex flex-col justify-between rounded-2xl border border-stone-200 bg-white p-4 shadow-2xs"
             >
-              重刷未消滅錯題
-            </button>
-          </div>
+              <div>
+                <div className="flex items-center justify-between">
+                  <h2 className="text-base font-bold text-stone-900">{card.title}</h2>
+                  <span className="font-mono-num text-xs text-stone-500">
+                    {card.cov.attempted}/{card.cov.total}
+                  </span>
+                </div>
+                <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-stone-100">
+                  <div
+                    className={`h-full rounded-full transition-all ${card.barClass}`}
+                    style={{
+                      width: `${Math.round((card.cov.attempted / Math.max(1, card.cov.total)) * 100)}%`,
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div className="mt-4 grid grid-cols-2 gap-2">
+                {card.counts.map((cnt, idx) => (
+                  <button
+                    key={cnt}
+                    type="button"
+                    onClick={() => launchSmartPart(card.part, cnt, difficultyFilter)}
+                    className={`rounded-xl py-2.5 text-xs font-semibold transition ${
+                      idx === 0
+                        ? card.primaryClass
+                        : 'border border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100'
+                    }`}
+                  >
+                    開始 {cnt} 題
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Compact Mixed + Mistakes Row */}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={() => launchMixed(10, difficultyFilter)}
+            className="flex items-center justify-between rounded-2xl border border-teal-200 bg-teal-50/60 px-4 py-3.5 text-left transition hover:bg-teal-50"
+          >
+            <span className="flex items-center gap-2 text-sm font-bold text-teal-950">
+              <Shuffle className="h-4 w-4 text-teal-700" />
+              聽讀混搭（10 題）
+            </span>
+            <ArrowRight className="h-4 w-4 text-teal-700" />
+          </button>
+
+          <button
+            type="button"
+            disabled={unresolvedMistakeQuestions.length === 0}
+            onClick={() =>
+              startSession(
+                `錯題重練（${unresolvedMistakeQuestions.length} 題）`,
+                unresolvedMistakeQuestions,
+                { type: 'mistakes' }
+              )
+            }
+            className="flex items-center justify-between rounded-2xl border border-rose-200 bg-rose-50/60 px-4 py-3.5 text-left transition hover:bg-rose-50 disabled:opacity-45"
+          >
+            <span className="flex items-center gap-2 text-sm font-bold text-rose-900">
+              <RotateCcw className="h-4 w-4 text-rose-600" />
+              重練錯題（{unresolvedMistakeQuestions.length} 題）
+            </span>
+            <ArrowRight className="h-4 w-4 text-rose-600" />
+          </button>
         </div>
       </div>
     );
@@ -822,7 +634,6 @@ export function PracticeView({
   const isListening = currentQuestion.part === 'part1' || currentQuestion.part === 'part2';
   const mistakeEntry = state.mistakes[currentQuestion.id];
   const selectedReasons = mistakeEntry?.reasons || [];
-  const qDifficulty = getQuestionDifficulty(currentQuestion);
 
   const toggleReason = (reason: MistakeReason) => {
     const next = selectedReasons.includes(reason)
@@ -851,15 +662,6 @@ export function PracticeView({
             離開
           </button>
           <span className="text-xs font-bold text-stone-800 sm:text-sm">{sessionTitle}</span>
-          <span
-            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-              qDifficulty === 'advanced'
-                ? 'bg-amber-100 text-amber-900'
-                : 'bg-stone-100 text-stone-600'
-            }`}
-          >
-            {qDifficulty === 'advanced' ? '600–700 進階' : '基礎打底'}
-          </span>
         </div>
 
         <div className="flex items-center gap-3">
@@ -1191,108 +993,47 @@ export function PracticeView({
             </div>
 
             {isListening && (
-              <div className="rounded-2xl border border-teal-200 bg-teal-50/40 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-xs font-bold text-teal-900">
-                    聽力三步檢討法（不要只看中文翻譯！）
-                  </div>
-                  <div className="flex items-center gap-1">
-                    {[
-                      { step: 1 as const, label: '1. 盲聽重播' },
-                      { step: 2 as const, label: '2. 對逐字稿' },
-                      { step: 3 as const, label: '3. 關字確認' },
-                    ].map((s) => (
-                      <button
-                        key={s.step}
-                        type="button"
-                        onClick={() => setReviewStep(s.step)}
-                        className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
-                          reviewStep === s.step
-                            ? 'bg-teal-700 text-white'
-                            : 'bg-white text-stone-600 hover:bg-teal-100'
-                        }`}
-                      >
-                        {s.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {reviewStep === 1 && (
-                  <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                    <p className="text-xs text-teal-900/80">
-                      先不看英文逐字稿，再盲聽一次試著抓出剛剛聽漏的疑問詞或動詞！
-                    </p>
-                    <div className="flex shrink-0 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => playCurrentListening(currentQuestion)}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800"
-                      >
-                        <Play className="h-3.5 w-3.5 fill-current" />
-                        盲聽重播
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setReviewStep(2)}
-                        className="rounded-xl border border-teal-300 bg-white px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-50"
-                      >
-                        展開逐字稿 →
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {reviewStep === 2 && (
-                  <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                    <p className="text-xs text-teal-900/80">
-                      對照上方展開的英文逐字稿，點擊每個選項右側喇叭單句重聽，抓出連音與陷阱字。
-                    </p>
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-teal-200 bg-teal-50/40 px-3.5 py-2.5">
+                <div className="flex items-center gap-1">
+                  {[
+                    { step: 1 as const, label: '盲聽' },
+                    { step: 2 as const, label: '逐字稿' },
+                    { step: 3 as const, label: '確認' },
+                  ].map((s) => (
                     <button
+                      key={s.step}
                       type="button"
                       onClick={() => {
-                        setReviewStep(3);
-                        playCurrentListening(currentQuestion);
+                        setReviewStep(s.step);
+                        if (s.step === 1 || s.step === 3) {
+                          playCurrentListening(currentQuestion);
+                        }
                       }}
-                      className="shrink-0 rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800"
+                      className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                        reviewStep === s.step
+                          ? 'bg-teal-700 text-white'
+                          : 'bg-white text-stone-600 hover:bg-teal-100'
+                      }`}
                     >
-                      步驟 3：關字再聽確認 →
+                      {s.label}
                     </button>
-                  </div>
-                )}
-
+                  ))}
+                </div>
                 {reviewStep === 3 && (
-                  <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                    <p className="text-xs text-teal-900/80">
-                      已重新隱藏英文文字！再聽一次，確認耳朵真的能直接辨識每個關鍵字。
-                    </p>
-                    <div className="flex shrink-0 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => playCurrentListening(currentQuestion)}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-teal-300 bg-white px-3 py-1.5 text-xs font-semibold text-teal-800"
-                      >
-                        <Volume2 className="h-3.5 w-3.5" />
-                        再聽一次
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setThreeStepDoneLocally(true);
-                          onMarkThreeStepComplete(currentQuestion.id);
-                        }}
-                        className={`rounded-xl px-3 py-1.5 text-xs font-semibold text-white transition ${
-                          threeStepDoneLocally || mistakeEntry?.threeStepCompleted
-                            ? 'bg-emerald-600'
-                            : 'bg-teal-700 hover:bg-teal-800'
-                        }`}
-                      >
-                        {threeStepDoneLocally || mistakeEntry?.threeStepCompleted
-                          ? '✓ 已完成三步檢討'
-                          : '我完全聽懂了 ✓'}
-                      </button>
-                    </div>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setThreeStepDoneLocally(true);
+                      onMarkThreeStepComplete(currentQuestion.id);
+                    }}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold text-white ${
+                      threeStepDoneLocally || mistakeEntry?.threeStepCompleted
+                        ? 'bg-emerald-600'
+                        : 'bg-teal-700'
+                    }`}
+                  >
+                    {threeStepDoneLocally || mistakeEntry?.threeStepCompleted ? '已聽懂 ✓' : '標記聽懂'}
+                  </button>
                 )}
               </div>
             )}
@@ -1363,30 +1104,25 @@ export function PracticeView({
             </div>
 
             {(!isCorrect || mistakeEntry) && (
-              <div className="rounded-2xl border border-stone-200 p-3.5">
-                <div className="text-xs font-semibold text-stone-700">
-                  標記錯因（幫你在第 1 週復盤看出最大痛點）：
-                </div>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {(Object.keys(MISTAKE_REASON_LABELS) as MistakeReason[]).map((reason) => {
-                    const active = selectedReasons.includes(reason);
-                    return (
-                      <button
-                        key={reason}
-                        type="button"
-                        onClick={() => toggleReason(reason)}
-                        className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
-                          active
-                            ? 'bg-rose-600 text-white shadow-2xs'
-                            : 'border border-stone-200 bg-stone-50 text-stone-600 hover:bg-stone-100'
-                        }`}
-                      >
-                        {active ? '✓ ' : '+ '}
-                        {MISTAKE_REASON_LABELS[reason]}
-                      </button>
-                    );
-                  })}
-                </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-semibold text-stone-400">錯因：</span>
+                {(Object.keys(MISTAKE_REASON_LABELS) as MistakeReason[]).map((reason) => {
+                  const active = selectedReasons.includes(reason);
+                  return (
+                    <button
+                      key={reason}
+                      type="button"
+                      onClick={() => toggleReason(reason)}
+                      className={`rounded-full px-2.5 py-1 text-xs font-semibold transition ${
+                        active
+                          ? 'bg-rose-600 text-white'
+                          : 'border border-stone-200 bg-stone-50 text-stone-600 hover:bg-stone-100'
+                      }`}
+                    >
+                      {MISTAKE_REASON_LABELS[reason]}
+                    </button>
+                  );
+                })}
               </div>
             )}
 

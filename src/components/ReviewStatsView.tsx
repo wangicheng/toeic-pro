@@ -2,7 +2,6 @@ import {
   BarChart3,
   CheckCircle2,
   Download,
-  ExternalLink,
   Plus,
   RotateCcw,
   Settings,
@@ -170,53 +169,45 @@ export function ReviewStatsView({
     return entries[0][1] > 0 ? entries[0][0] : null;
   }, [reasonCounts]);
 
-  // Dynamic Week 1 Calibration Diagnosis
-  const week1Advice = useMemo(() => {
+  // Live Diagnosis (no "Week 1" trial text)
+  const studyAdvice = useMemo(() => {
     const tips: string[] = [];
     const learnedVocab = Object.keys(state.vocabProgress).length;
 
     if (state.attempts.length < 10) {
-      tips.push('目前作答題數尚少（未滿 10 題），先跑完第 1 週前 3 天的輕量微刷題，這裡就會自動產出精準診斷！');
+      tips.push('完成 10 題以上刷題後，將自動分析各題型弱點。');
     } else {
       if (partStats.part2.rate !== null && partStats.part2.rate < 72) {
-        tips.push(
-          `Part 2 目前答對率 ${partStats.part2.rate}%（600 分目標 76%）：建議第 2 週先把語速降到 0.9x，專門練習「抓開頭 Wh- 疑問詞＋刪掉 Yes/No 與同音干擾」。`
-        );
+        tips.push(`Part 2 答對率 ${partStats.part2.rate}%（目標 76%），建議優先強化開頭疑問詞與間接回答。`);
       }
       if (partStats.part5.rate !== null && partStats.part5.rate < 68) {
-        tips.push(
-          `Part 5 目前答對率 ${partStats.part5.rate}%（600 分目標 70%）：第 2 週優先複習錯題本裡的「詞性判斷」與「介系詞 vs 連接詞」速解口訣。`
-        );
+        tips.push(`Part 5 答對率 ${partStats.part5.rate}%（目標 70%），建議重刷錯題本裡的詞性與連接詞。`);
       }
       if (partStats.part5.avgSec !== null && partStats.part5.avgSec > 26) {
-        tips.push(
-          `Part 5 平均每題花 ${partStats.part5.avgSec} 秒（目標壓在 24 秒內以滿足 12 分鐘 30 題）：看到 4 個同字根選項時，只看空格前後兩字即可，不必讀完整句。`
-        );
+        tips.push(`Part 5 均速 ${partStats.part5.avgSec} 秒（目標 24 秒內），看到同字根選項先看空格前後詞性。`);
       }
       if (partStats.part1.rate !== null && partStats.part1.rate >= 80) {
-        tips.push(
-          `Part 1 答對率已達 ${partStats.part1.rate}%，手感很穩！第 2 週可以把更多零碎時間配給 Part 2 與高頻單字。`
-        );
+        tips.push(`Part 1 答對率 ${partStats.part1.rate}%，已達標。`);
       }
     }
 
     if (topReason) {
       const reasonAdvice: Record<MistakeReason, string> = {
-        vocab: '你的頭號錯因是「單字不會」→ 維持每日 15–20 個 FSRS 聽音單字，並優先清完到期舊字。',
-        linking: '你的頭號錯因是「連音聽漏」→ 務必對聽力錯題做滿「三步檢討法」，並在 0.9x 與 1.0x 間交替聽。',
-        homophone: '你的頭號錯因是「同音陷阱」→ 聽到選項重複題目發音或單字（如 copy/coffee）時立刻啟動警覺！',
-        grammar: '你的頭號錯因是「文法誤判」→ 把 Part 5 錯題的速解口訣每週重刷一次即可快速止血。',
-        slow: '你的頭號錯因是「看太慢」→ Part 5 先抓空格結構再看語意，不逐字翻譯。',
+        vocab: '主要錯因為「單字不會」，維持每日 FSRS 單字與自由加練最有效。',
+        linking: '主要錯因為「連音聽漏」，建議聽力錯題切換逐字稿並單句重播。',
+        homophone: '主要錯因為「同音陷阱」，選項出現原字重複時先提高警覺。',
+        grammar: '主要錯因為「文法誤判」，定期重刷 Part 5 錯題速解口訣。',
+        slow: '主要錯因為「看太慢」，Part 5 先判結構再看語意。',
       };
       tips.push(reasonAdvice[topReason]);
     }
 
-    if (learnedVocab >= 40) {
-      tips.push(`已累積接觸 ${learnedVocab} / ${allVocab.length} 個多益 600 核心字，第 2 週可以維持每日 ${state.settings.dailyNewVocabLimit} 新字的穩定節奏。`);
+    if (tips.length === 0 && learnedVocab > 0) {
+      tips.push(`已累積學習 ${learnedVocab} / ${allVocab.length} 字，維持穩定節奏即可。`);
     }
 
     return tips;
-  }, [state.attempts.length, state.vocabProgress, state.settings.dailyNewVocabLimit, partStats, topReason, allVocab.length]);
+  }, [state.attempts.length, state.vocabProgress, partStats, topReason, allVocab.length]);
 
   const handleExportBackup = () => {
     const json = exportStateJson(state);
@@ -271,137 +262,101 @@ export function ReviewStatsView({
 
   return (
     <div className="space-y-5">
-      {/* Header + Sub-tabs */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-xl font-bold text-stone-900 sm:text-2xl">
-            錯題歸因本 & 600 分儀表板
-          </h1>
-          <p className="mt-0.5 text-xs text-stone-500">
-            回家用電腦做深度復盤、追蹤 600 分達標率，或記錄外部免費模考成績。
-          </p>
-        </div>
+      {/* Compact Header + Sub-tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <h1 className="text-lg font-bold text-stone-900 sm:text-xl">復盤與設定</h1>
 
         <div className="inline-flex rounded-xl border border-stone-200 bg-white p-1 text-xs font-semibold">
           <button
             type="button"
             onClick={() => setSubTab('mistakes')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
+            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 transition sm:px-3 ${
               subTab === 'mistakes'
                 ? 'bg-teal-700 text-white shadow-xs'
                 : 'text-stone-600 hover:bg-stone-100'
             }`}
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            錯題本 ({unresolvedCount})
+            錯題 ({unresolvedCount})
           </button>
           <button
             type="button"
             onClick={() => setSubTab('dashboard')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
+            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 transition sm:px-3 ${
               subTab === 'dashboard'
                 ? 'bg-teal-700 text-white shadow-xs'
                 : 'text-stone-600 hover:bg-stone-100'
             }`}
           >
             <BarChart3 className="h-3.5 w-3.5" />
-            600 分儀表板
+            進度
           </button>
           <button
             type="button"
             onClick={() => setSubTab('settings')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
+            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 transition sm:px-3 ${
               subTab === 'settings'
                 ? 'bg-teal-700 text-white shadow-xs'
                 : 'text-stone-600 hover:bg-stone-100'
             }`}
           >
             <Settings className="h-3.5 w-3.5" />
-            模考與備份
+            設定
           </button>
         </div>
       </div>
 
-      {/* ===== TAB 1: MISTAKE NOTEBOOK ===== */}
+      {/* ===== TAB 1: MISTAKE NOTEBOOK (Clean Dropdowns — Zero Pill Walls) ===== */}
       {subTab === 'mistakes' && (
-        <div className="space-y-4">
-          {/* Action & Filters */}
-          <div className="flex flex-col gap-3 rounded-2xl border border-stone-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(['all', 'part1', 'part2', 'part5'] as const).map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  onClick={() => setPartFilter(p)}
-                  className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
-                    partFilter === p
-                      ? 'bg-stone-900 text-white'
-                      : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
-                  }`}
-                >
-                  {p === 'all' ? '全部題型' : p.toUpperCase()}
-                </button>
-              ))}
-              <span className="mx-1 text-stone-300">|</span>
-              <button
-                type="button"
-                onClick={() => setShowResolved(false)}
-                className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                  !showResolved ? 'bg-rose-600 text-white' : 'bg-stone-100 text-stone-600'
-                }`}
+        <div className="space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-stone-200 bg-white p-3">
+            <div className="grid flex-1 grid-cols-3 gap-1.5 sm:max-w-md">
+              <select
+                value={partFilter}
+                onChange={(e) => setPartFilter(e.target.value as PracticePart | 'all')}
+                aria-label="題型篩選"
+                className="rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-2 text-xs font-semibold text-stone-800"
               >
-                待消滅 ({unresolvedCount})
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowResolved(true)}
-                className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                  showResolved ? 'bg-emerald-600 text-white' : 'bg-stone-100 text-stone-600'
-                }`}
+                <option value="all">全部題型</option>
+                <option value="part1">Part 1</option>
+                <option value="part2">Part 2</option>
+                <option value="part5">Part 5</option>
+              </select>
+
+              <select
+                value={showResolved ? 'resolved' : 'active'}
+                onChange={(e) => setShowResolved(e.target.value === 'resolved')}
+                aria-label="狀態篩選"
+                className="rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-2 text-xs font-semibold text-stone-800"
               >
-                已消滅
-              </button>
+                <option value="active">待消滅 ({unresolvedCount})</option>
+                <option value="resolved">已消滅</option>
+              </select>
+
+              <select
+                value={reasonFilter}
+                onChange={(e) => setReasonFilter(e.target.value as MistakeReason | 'all')}
+                aria-label="錯因篩選"
+                className="rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-2 text-xs font-semibold text-stone-800"
+              >
+                <option value="all">全部錯因</option>
+                {(Object.keys(MISTAKE_REASON_LABELS) as MistakeReason[]).map((r) => (
+                  <option key={r} value={r}>
+                    {MISTAKE_REASON_LABELS[r]} ({reasonCounts[r]})
+                  </option>
+                ))}
+              </select>
             </div>
 
             <button
               type="button"
               disabled={unresolvedCount === 0}
               onClick={onStartMistakePractice}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-rose-700 disabled:opacity-40"
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-rose-700 disabled:opacity-40"
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              一鍵重刷所有待消滅錯題
+              重練錯題
             </button>
-          </div>
-
-          {/* Reason Filter Chips */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs text-stone-500">依錯因篩選：</span>
-            <button
-              type="button"
-              onClick={() => setReasonFilter('all')}
-              className={`rounded-full px-2.5 py-1 text-xs font-medium ${
-                reasonFilter === 'all'
-                  ? 'bg-teal-700 text-white'
-                  : 'border border-stone-200 bg-white text-stone-600'
-              }`}
-            >
-              全部
-            </button>
-            {(Object.keys(MISTAKE_REASON_LABELS) as MistakeReason[]).map((r) => (
-              <button
-                key={r}
-                type="button"
-                onClick={() => setReasonFilter(r)}
-                className={`rounded-full px-2.5 py-1 text-xs font-medium ${
-                  reasonFilter === r
-                    ? 'bg-teal-700 text-white'
-                    : 'border border-stone-200 bg-white text-stone-600 hover:bg-stone-50'
-                }`}
-              >
-                {MISTAKE_REASON_LABELS[r]} ({reasonCounts[r]})
-              </button>
-            ))}
           </div>
 
           {/* Mistake Cards */}
@@ -537,41 +492,33 @@ export function ReviewStatsView({
         </div>
       )}
 
-      {/* ===== TAB 2: 600-SCORE DASHBOARD & WEEK 1 CALIBRATION ===== */}
+      {/* ===== TAB 2: PROGRESS DASHBOARD ===== */}
       {subTab === 'dashboard' && (
-        <div className="space-y-5">
-          {/* Week 1 Automatic Calibration Card */}
-          <div className="rounded-3xl border border-teal-200 bg-gradient-to-br from-teal-50/80 to-white p-5">
-            <div className="flex items-center gap-2 text-sm font-bold text-teal-900">
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-teal-200 bg-teal-50/50 p-4">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-teal-900">
               <Sparkles className="h-4 w-4 text-teal-700" />
-              <span>第 1 週手感診斷與第 2 週微調建議（依你的實測數據即時生成）</span>
+              <span>學習診斷</span>
             </div>
-            <ul className="mt-3 space-y-2 text-xs leading-relaxed text-stone-700">
-              {week1Advice.map((tip, idx) => (
+            <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-stone-700">
+              {studyAdvice.map((tip, idx) => (
                 <li key={idx} className="flex items-start gap-2">
-                  <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-teal-600" />
+                  <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-teal-600" />
                   <span>{tip}</span>
                 </li>
               ))}
             </ul>
           </div>
 
-          <div className="grid gap-5 lg:grid-cols-3">
-            {/* 600 Score Allocation Table */}
-            <div className="rounded-3xl border border-stone-200 bg-white p-5 lg:col-span-2">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-base font-bold text-stone-900">
-                    多益 600 分精準配分進度（L 340 + R 260）
-                  </h2>
-                  <p className="mt-0.5 text-xs text-stone-500">
-                    全卷 200 題只需穩定答對 125–130 題。先衝破 v1 三大高投報大題！
-                  </p>
-                </div>
-              </div>
+          <div className="grid gap-4 lg:grid-cols-3">
+            {/* 600 Score Allocation */}
+            <div className="rounded-2xl border border-stone-200 bg-white p-4 lg:col-span-2">
+              <h2 className="text-sm font-bold text-stone-900">
+                600 分各題型達標進度（L 340 + R 260）
+              </h2>
 
-              <div className="mt-4 space-y-3.5">
-                {SCORE_600_TARGETS.map((row) => {
+              <div className="mt-3 space-y-2.5">
+                {SCORE_600_TARGETS.filter((r) => r.inV1).map((row) => {
                   const live =
                     row.key === 'part1' || row.key === 'part2' || row.key === 'part5'
                       ? partStats[row.key]
@@ -582,136 +529,75 @@ export function ReviewStatsView({
                   return (
                     <div
                       key={row.key}
-                      className={`rounded-2xl border p-3.5 ${
-                        row.inV1
-                          ? 'border-stone-200 bg-[#FAF9F6]'
-                          : 'border-dashed border-stone-200 bg-white opacity-75'
-                      }`}
+                      className="rounded-2xl border border-stone-200 bg-[#FAF9F6] p-3.5"
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-bold text-stone-900">{row.label}</span>
+                        <span className="font-mono-num text-stone-500">
+                          目標 {row.targetRate}%
+                        </span>
+                      </div>
+                      <div className="mt-1.5 flex items-center justify-between text-xs">
+                        <span className="font-mono-num text-stone-600">
+                          {currentRate !== null
+                            ? `${currentRate}%（${live?.correct}/${live?.total}，均速 ${live?.avgSec}s）`
+                            : '尚無紀錄'}
+                        </span>
+                        {currentRate !== null && (
                           <span
-                            className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
-                              row.section === 'L'
-                                ? 'bg-teal-100 text-teal-800'
-                                : 'bg-indigo-100 text-indigo-800'
+                            className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                              met
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-amber-100 text-amber-800'
                             }`}
                           >
-                            {row.section === 'L' ? '聽力' : '閱讀'}
+                            {met ? '達標 ✓' : `差 ${row.targetRate - currentRate}%`}
                           </span>
-                          <span className="text-sm font-bold text-stone-900">{row.label}</span>
-                          <span className="text-xs text-amber-600">
-                            {'★'.repeat(row.priority)}
-                            {'☆'.repeat(3 - row.priority)}
-                          </span>
-                        </div>
-                        <div className="font-mono-num text-xs text-stone-600">
-                          目標 {row.targetMin}–{row.targetMax} / {row.totalQuestions} 題（{row.targetRate}%）
-                        </div>
+                        )}
                       </div>
-
-                      {row.inV1 ? (
-                        <div className="mt-2.5">
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="text-stone-500">
-                              目前實測：
-                              {currentRate !== null ? (
-                                <strong
-                                  className={`font-mono-num ml-1 ${
-                                    met ? 'text-emerald-700' : 'text-amber-700'
-                                  }`}
-                                >
-                                  {currentRate}%（{live?.correct}/{live?.total} 題，均速 {live?.avgSec}s）
-                                </strong>
-                              ) : (
-                                <span className="ml-1 text-stone-400">尚未作答</span>
-                              )}
-                            </span>
-                            {currentRate !== null && (
-                              <span
-                                className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                                  met
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : 'bg-amber-100 text-amber-800'
-                                }`}
-                              >
-                                {met ? '達 600 標準 ✓' : `距目標差 ${row.targetRate - currentRate}%`}
-                              </span>
-                            )}
-                          </div>
-                          <div className="relative mt-2 h-2.5 w-full overflow-hidden rounded-full bg-stone-200">
-                            {/* Target marker */}
-                            <div
-                              className="absolute top-0 bottom-0 z-10 w-0.5 bg-stone-900/60"
-                              style={{ left: `${row.targetRate}%` }}
-                              title={`目標 ${row.targetRate}%`}
-                            />
-                            <div
-                              className={`h-full rounded-full transition-all duration-500 ${
-                                met ? 'bg-emerald-500' : 'bg-teal-600'
-                              }`}
-                              style={{ width: `${currentRate ?? 0}%` }}
-                            />
-                          </div>
-                        </div>
-                      ) : (
-                        <p className="mt-1.5 text-xs text-stone-500">{row.tip}</p>
-                      )}
+                      <div className="relative mt-2 h-2 w-full overflow-hidden rounded-full bg-stone-200">
+                        <div
+                          className="absolute top-0 bottom-0 z-10 w-0.5 bg-stone-900/60"
+                          style={{ left: `${row.targetRate}%` }}
+                        />
+                        <div
+                          className={`h-full rounded-full transition-all duration-500 ${
+                            met ? 'bg-emerald-500' : 'bg-teal-600'
+                          }`}
+                          style={{ width: `${currentRate ?? 0}%` }}
+                        />
+                      </div>
                     </div>
                   );
                 })}
               </div>
             </div>
 
-            {/* Mistake Reason Breakdown + Vocab Mastery */}
-            <div className="space-y-4">
-              <div className="rounded-3xl border border-stone-200 bg-white p-5">
-                <h3 className="text-sm font-bold text-stone-900">錯因分布統計</h3>
-                <p className="mt-0.5 text-xs text-stone-500">找出扣分元兇，精準止血</p>
-                <div className="mt-4 space-y-3">
-                  {(Object.keys(MISTAKE_REASON_LABELS) as MistakeReason[]).map((reason) => {
-                    const count = reasonCounts[reason];
-                    const max = Math.max(1, ...Object.values(reasonCounts));
-                    const pct = Math.round((count / max) * 100);
-                    return (
-                      <div key={reason}>
-                        <div className="flex justify-between text-xs">
-                          <span className="font-medium text-stone-700">
-                            {MISTAKE_REASON_LABELS[reason]}
-                          </span>
-                          <span className="font-mono-num font-bold text-stone-900">{count}</span>
-                        </div>
-                        <div className="mt-1 h-2 overflow-hidden rounded-full bg-stone-100">
-                          <div
-                            className="h-full rounded-full bg-rose-500 transition-all"
-                            style={{ width: `${count > 0 ? Math.max(8, pct) : 0}%` }}
-                          />
-                        </div>
+            {/* Mistake Reason Breakdown */}
+            <div className="rounded-2xl border border-stone-200 bg-white p-4">
+              <h3 className="text-sm font-bold text-stone-900">錯因分布</h3>
+              <div className="mt-3 space-y-2.5">
+                {(Object.keys(MISTAKE_REASON_LABELS) as MistakeReason[]).map((reason) => {
+                  const count = reasonCounts[reason];
+                  const max = Math.max(1, ...Object.values(reasonCounts));
+                  const pct = Math.round((count / max) * 100);
+                  return (
+                    <div key={reason}>
+                      <div className="flex justify-between text-xs">
+                        <span className="font-medium text-stone-700">
+                          {MISTAKE_REASON_LABELS[reason]}
+                        </span>
+                        <span className="font-mono-num font-bold text-stone-900">{count}</span>
                       </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="rounded-3xl border border-stone-200 bg-white p-5">
-                <h3 className="text-sm font-bold text-stone-900">免費外部資源互補清單</h3>
-                <p className="mt-1 text-xs leading-relaxed text-stone-500">
-                  平日用本工具做 FSRS 單字＋Part 1/2/5；第 2–3 個月可搭配這些 0 元平台做整回模考並把成績登錄進來：
-                </p>
-                <ul className="mt-3 space-y-2 text-xs text-stone-700">
-                  <li className="flex items-center justify-between gap-3 rounded-xl bg-stone-50 px-3 py-2">
-                    <span><strong>WORD UP</strong>（27 題快測 / 6,000+ 題庫）</span>
-                    <ExternalLink className="h-3.5 w-3.5 shrink-0 text-stone-400" />
-                  </li>
-                  <li className="flex items-center justify-between gap-3 rounded-xl bg-stone-50 px-3 py-2">
-                    <span><strong>Parroto / TOEIC MASTER</strong>（200 題網頁模考）</span>
-                    <ExternalLink className="h-3.5 w-3.5 shrink-0 text-stone-400" />
-                  </li>
-                  <li className="flex items-center justify-between gap-3 rounded-xl bg-stone-50 px-3 py-2">
-                    <span><strong>Santa</strong>（初期免費 AI 落點診斷）</span>
-                    <ExternalLink className="h-3.5 w-3.5 shrink-0 text-stone-400" />
-                  </li>
-                </ul>
+                      <div className="mt-1 h-2 overflow-hidden rounded-full bg-stone-100">
+                        <div
+                          className="h-full rounded-full bg-rose-500 transition-all"
+                          style={{ width: `${count > 0 ? Math.max(8, pct) : 0}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </div>
@@ -734,10 +620,7 @@ export function ReviewStatsView({
           <div className="grid gap-5 lg:grid-cols-2">
           {/* External Mock Score Logger */}
           <div className="rounded-3xl border border-stone-200 bg-white p-5">
-            <h2 className="text-base font-bold text-stone-900">外部免費模考成績紀錄</h2>
-            <p className="mt-0.5 text-xs text-stone-500">
-              在 WORD UP / Parroto / Santa 做完診斷或整回模考後記在這裡，追蹤邁向 600 分曲線。
-            </p>
+            <h2 className="text-base font-bold text-stone-900">模考成績紀錄</h2>
 
             <form onSubmit={handleAddMock} className="mt-4 space-y-3 rounded-2xl bg-stone-50 p-4">
               <div className="grid gap-2.5 sm:grid-cols-2">
@@ -817,7 +700,7 @@ export function ReviewStatsView({
             <div className="mt-4 space-y-2">
               {state.mockLogs.length === 0 ? (
                 <p className="py-4 text-center text-xs text-stone-400">
-                  尚無模考紀錄。建議第 1 週末或第 4 週末補登一次基準線分數！
+                  尚無模考紀錄
                 </p>
               ) : (
                 state.mockLogs.map((log) => (
@@ -882,7 +765,6 @@ export function ReviewStatsView({
                 <label className="flex cursor-pointer items-center justify-between rounded-2xl bg-stone-50 p-3.5">
                   <div>
                     <div className="text-xs font-bold text-stone-800">切題時自動播放發音</div>
-                    <div className="text-[11px] text-stone-500">單字卡與 Part 1/2 題目載入時自動唸出</div>
                   </div>
                   <input
                     type="checkbox"
@@ -891,37 +773,21 @@ export function ReviewStatsView({
                     className="h-4 w-4 accent-teal-700"
                   />
                 </label>
-
-                <div className="flex items-center justify-between rounded-2xl bg-stone-50 p-3.5">
-                  <div>
-                    <div className="text-xs font-bold text-stone-800">第 1 週試跑起始日</div>
-                    <div className="text-[11px] text-stone-500">用來自動對齊首頁的 Day 1–7 課表</div>
-                  </div>
-                  <input
-                    type="date"
-                    value={state.settings.trialStartDate}
-                    onChange={(e) => onUpdateSettings({ trialStartDate: e.target.value })}
-                    className="rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs text-stone-800"
-                  />
-                </div>
               </div>
             </div>
 
-            {/* JSON Backup & Sync between Phone & Desktop */}
+            {/* JSON Backup */}
             <div className="rounded-3xl border border-stone-200 bg-white p-5">
-              <h2 className="text-base font-bold text-stone-900">本機資料備份與跨裝置移轉</h2>
-              <p className="mt-1 text-xs leading-relaxed text-stone-500">
-                本機開發版將所有 FSRS 單字記憶曲線、刷題紀錄與錯題本保存在瀏覽器內；你可以隨時一鍵匯出 JSON，傳到手機或電腦再匯入無縫接軌。
-              </p>
+              <h2 className="text-base font-bold text-stone-900">資料備份</h2>
 
-              <div className="mt-4 flex flex-wrap gap-2.5">
+              <div className="mt-3 flex flex-wrap gap-2.5">
                 <button
                   type="button"
                   onClick={handleExportBackup}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-stone-900 px-4 py-2.5 text-xs font-semibold text-white hover:bg-stone-800"
                 >
                   <Download className="h-4 w-4" />
-                  匯出 JSON 備份
+                  匯出 JSON
                 </button>
                 <button
                   type="button"
@@ -929,7 +795,7 @@ export function ReviewStatsView({
                   className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-4 py-2.5 text-xs font-semibold text-stone-700 hover:bg-stone-100"
                 >
                   <Upload className="h-4 w-4" />
-                  匯入 JSON 還原
+                  匯入 JSON
                 </button>
                 <input
                   ref={fileInputRef}
@@ -954,9 +820,9 @@ export function ReviewStatsView({
                 <button
                   type="button"
                   onClick={() => {
-                    if (window.confirm('確定要清空所有學習進度與錯題本，重新開始第 1 週試跑嗎？')) {
+                    if (window.confirm('確定要清空所有學習進度與錯題本嗎？')) {
                       onResetProgress();
-                      setBackupMessage('已重設所有進度，歡迎重新開始！');
+                      setBackupMessage('已重設所有學習紀錄。');
                     }
                   }}
                   className="text-xs font-semibold text-rose-600 hover:underline"

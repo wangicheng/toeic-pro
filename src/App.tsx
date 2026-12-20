@@ -28,7 +28,6 @@ import {
   createDefaultState,
   getLocalDateKey,
   getOrCreateDaily,
-  getTrialDayNumber,
   loadState,
   saveState,
 } from './lib/storage';
@@ -242,12 +241,6 @@ export default function App() {
       const preview = reviewCard(current, rating);
       const dateKey = getLocalDateKey();
       const daily = getOrCreateDaily(prev.dailyActivity, dateKey);
-      const nextVocabReviewed = daily.vocabReviewed + 1;
-      const currentTrialDay = getTrialDayNumber(prev.settings.trialStartDate);
-      const shouldAutoComplete =
-        nextVocabReviewed >= 15 &&
-        daily.questionsAnswered >= 5 &&
-        !prev.completedTrialDays.includes(currentTrialDay);
 
       return {
         ...prev,
@@ -259,13 +252,10 @@ export default function App() {
           ...prev.dailyActivity,
           [dateKey]: {
             ...daily,
-            vocabReviewed: nextVocabReviewed,
+            vocabReviewed: daily.vocabReviewed + 1,
             vocabNew: daily.vocabNew + (wasNew ? 1 : 0),
           },
         },
-        completedTrialDays: shouldAutoComplete
-          ? [...prev.completedTrialDays, currentTrialDay].sort((a, b) => a - b)
-          : prev.completedTrialDays,
       };
     });
   };
@@ -357,13 +347,6 @@ export default function App() {
         };
       }
 
-      const nextQuestionsAnswered = daily.questionsAnswered + 1;
-      const currentTrialDay = getTrialDayNumber(prev.settings.trialStartDate);
-      const shouldAutoComplete =
-        daily.vocabReviewed >= 15 &&
-        nextQuestionsAnswered >= 5 &&
-        !prev.completedTrialDays.includes(currentTrialDay);
-
       return {
         ...prev,
         attempts: [
@@ -384,13 +367,10 @@ export default function App() {
           ...prev.dailyActivity,
           [dateKey]: {
             ...daily,
-            questionsAnswered: nextQuestionsAnswered,
+            questionsAnswered: daily.questionsAnswered + 1,
             questionsCorrect: daily.questionsCorrect + (payload.correct ? 1 : 0),
           },
         },
-        completedTrialDays: shouldAutoComplete
-          ? [...prev.completedTrialDays, currentTrialDay].sort((a, b) => a - b)
-          : prev.completedTrialDays,
       };
     });
   };
@@ -499,18 +479,6 @@ export default function App() {
     });
   };
 
-  const handleToggleTrialDayComplete = (dayNumber: number) => {
-    setState((prev) => {
-      const exists = prev.completedTrialDays.includes(dayNumber);
-      return {
-        ...prev,
-        completedTrialDays: exists
-          ? prev.completedTrialDays.filter((d) => d !== dayNumber)
-          : [...prev.completedTrialDays, dayNumber].sort((a, b) => a - b),
-      };
-    });
-  };
-
   const handleAddMockLog = (log: Omit<MockScoreLog, 'id'>) => {
     setState((prev) => ({
       ...prev,
@@ -538,43 +506,42 @@ export default function App() {
     icon: typeof CalendarCheck2;
     badge?: number;
   }> = [
-    { id: 'today', label: '今日課表', shortLabel: '今日', icon: CalendarCheck2 },
+    { id: 'today', label: '今日', shortLabel: '今日', icon: CalendarCheck2 },
     {
       id: 'vocab',
-      label: '聽音單字',
+      label: '單字',
       shortLabel: '單字',
       icon: Headphones,
       badge: dueVocabCount > 0 ? dueVocabCount : undefined,
     },
-    { id: 'practice', label: '分項刷題', shortLabel: '刷題', icon: BookOpen },
+    { id: 'practice', label: '刷題', shortLabel: '刷題', icon: BookOpen },
     {
       id: 'review',
-      label: '錯題與儀表板',
+      label: '復盤',
       shortLabel: '復盤',
       icon: BarChart3,
       badge: unresolvedMistakesCount > 0 ? unresolvedMistakesCount : undefined,
     },
   ];
 
-  const trialDay = getTrialDayNumber(state.settings.trialStartDate);
   const vocabLearnedCount = Object.keys(state.vocabProgress).length;
 
   return (
     <div className="min-h-screen bg-[#F8F7F4] text-[#18181B]">
       {/* Desktop Left Sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col justify-between border-r border-stone-200 bg-white p-5 md:flex">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col justify-between border-r border-stone-200 bg-white p-5 md:flex">
         <div>
           {/* Brand */}
           <div className="flex items-center gap-3 px-1">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-teal-700 text-white shadow-xs">
-              <Target className="h-5 w-5" />
+            <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-teal-700 text-white shadow-xs">
+              <Target className="h-4.5 w-4.5" />
             </div>
             <div>
               <div className="text-base font-extrabold tracking-tight text-stone-900">
                 TOEIC Pro
               </div>
               <div className="text-[11px] font-medium text-teal-700">
-                目標 600｜第 1 週 Day {trialDay}
+                目標 {state.settings.targetScore} 分
               </div>
             </div>
           </div>
@@ -674,64 +641,58 @@ export default function App() {
       </aside>
 
       {/* Mobile Top Header */}
-      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-stone-200 bg-white/90 px-4 py-3 backdrop-blur-md md:hidden">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-teal-700 text-white">
+      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-stone-200 bg-white/95 px-4 py-2.5 backdrop-blur-md md:hidden">
+        <div className="flex items-center gap-2">
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-teal-700 text-white">
             <Target className="h-4 w-4" />
           </div>
-          <div>
-            <div className="text-sm font-extrabold text-stone-900">TOEIC Pro</div>
-            <div className="text-[10px] font-medium text-teal-700">600 分三個月計畫</div>
-          </div>
+          <span className="text-sm font-extrabold text-stone-900">TOEIC Pro</span>
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => (syncConfig ? void runCloudSync() : openCloudSettings())}
-            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-              syncConfig
-                ? syncStatus === 'error'
-                  ? 'bg-rose-100 text-rose-700'
-                  : 'bg-emerald-50 text-emerald-800'
-                : 'bg-stone-100 text-stone-600'
-            }`}
-            title={syncConfig ? '點擊立即同步' : '設定跨裝置雲端同步'}
-          >
-            {syncStatus === 'syncing' ? (
-              <RefreshCw className="h-3 w-3 animate-spin" />
-            ) : syncStatus === 'offline' ? (
-              <CloudOff className="h-3 w-3" />
-            ) : (
-              <Cloud className="h-3 w-3" />
-            )}
-            <span>
-              {!syncConfig
-                ? '同步'
-                : syncStatus === 'syncing'
-                ? '同步中'
-                : syncStatus === 'offline'
-                ? '離線'
-                : '已同步'}
-            </span>
-          </button>
-          <span className="rounded-full bg-teal-50 px-2.5 py-1 text-[11px] font-bold text-teal-800">
-            W1・D{trialDay}
+        <button
+          type="button"
+          onClick={() => (syncConfig ? void runCloudSync() : openCloudSettings())}
+          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+            syncConfig
+              ? syncStatus === 'error'
+                ? 'bg-rose-100 text-rose-700'
+                : 'bg-emerald-50 text-emerald-800'
+              : 'bg-stone-100 text-stone-600'
+          }`}
+        >
+          {syncStatus === 'syncing' ? (
+            <RefreshCw className="h-3 w-3 animate-spin" />
+          ) : syncStatus === 'offline' ? (
+            <CloudOff className="h-3 w-3" />
+          ) : (
+            <Cloud className="h-3 w-3" />
+          )}
+          <span>
+            {!syncConfig
+              ? '同步'
+              : syncStatus === 'syncing'
+              ? '同步中'
+              : syncStatus === 'offline'
+              ? '離線'
+              : '已同步'}
           </span>
-        </div>
+        </button>
       </header>
 
       {/* Main Content Canvas */}
-      <main className="mx-auto max-w-5xl px-3.5 pb-20 pt-3 sm:px-6 md:ml-64 md:pb-12 md:pt-8">
+      <main className="mx-auto max-w-5xl px-3.5 pb-20 pt-3 sm:px-6 md:ml-60 md:pb-12 md:pt-8">
         {activeTab === 'today' && (
           <TodayView
             state={state}
             allVocab={allVocab}
             onNavigate={handleNavigate}
-            onStartTrialPractice={(day) => {
-              setPracticePreset({ kind: 'trial', day });
+            onStartPartPractice={(part) => {
+              if (part === 'mixed') {
+                setPracticePreset({ kind: 'mixed' });
+              } else {
+                setPracticePreset({ kind: 'part', part });
+              }
               handleNavigate('practice');
             }}
-            onToggleTrialDayComplete={handleToggleTrialDayComplete}
           />
         )}
 

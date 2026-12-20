@@ -395,14 +395,14 @@ export function VocabExtraPractice({
             })}
           </div>
         </div>
-        <span className="font-mono-num hidden rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 sm:inline-block">
-          累計不重複：{uniqueSessionCount}/{learnedVocab.length}
+        <span className="font-mono-num hidden text-[11px] font-semibold text-amber-900/75 sm:inline-block">
+          {uniqueSessionCount} / {learnedVocab.length}
         </span>
       </div>
 
       {cycleResetNotice && (
         <div className="rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-medium text-teal-900">
-          已不重複複習完一輪全部 {learnedVocab.length} 個已學單字！已重洗全新一輪。
+          已複習完一輪全部已學單字，開啟新循環。
         </div>
       )}
 
@@ -413,7 +413,7 @@ export function VocabExtraPractice({
             <CheckCircle2 className="h-7 w-7" />
           </div>
           <h2 className="mt-3 text-lg font-bold text-stone-900 sm:text-xl">
-            本輪自由加練完成（{deck.length} 字零重複）！
+            本輪完成（{deck.length} 字）
           </h2>
 
           {mode === 'quiz' ? (
@@ -422,13 +422,12 @@ export function VocabExtraPractice({
                 {Math.round((quizScore / Math.max(1, deck.length)) * 100)}%
               </span>
               <span className="text-xs text-stone-500">
-                （答對 {quizScore} / {deck.length} 題）
+                {quizScore} / {deck.length}
               </span>
             </div>
           ) : (
-            <p className="mt-2 text-xs text-stone-600 sm:text-sm">
-              本輪記熟 <strong className="font-mono-num text-emerald-700">{deck.length - missedInRound.length}</strong> 字，不熟{' '}
-              <strong className="font-mono-num text-rose-600">{missedInRound.length}</strong> 字（累計不重複 {uniqueSessionCount}/{learnedVocab.length} 字）。
+            <p className="mt-1.5 text-xs text-stone-500">
+              記熟 {deck.length - missedInRound.length} · 不熟 {missedInRound.length}
             </p>
           )}
 
@@ -467,7 +466,7 @@ export function VocabExtraPractice({
               className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-teal-800 sm:text-sm"
             >
               <RotateCw className="h-4 w-4" />
-              繼續下一輪全新舊字
+              再來一輪
             </button>
           </div>
         </div>
@@ -709,16 +708,14 @@ export function VocabExtraPractice({
                   onClick={() => handleFlashcardMiss(true)}
                   className="flex flex-col items-center rounded-2xl border border-rose-200 bg-rose-50 px-3 py-3 text-rose-900 transition active:scale-[0.98] hover:bg-rose-100"
                 >
-                  <span className="text-sm font-bold">還沒記熟（1）</span>
-                  <span className="mt-0.5 text-[11px] opacity-75">記進本輪清單＋明天複習</span>
+                  <span className="text-sm font-bold">不熟</span>
                 </button>
                 <button
                   type="button"
                   onClick={handleFlashcardPass}
                   className="flex flex-col items-center rounded-2xl border border-emerald-200 bg-emerald-50 px-3 py-3 text-emerald-900 transition active:scale-[0.98] hover:bg-emerald-100"
                 >
-                  <span className="text-sm font-bold">記熟了！（2）</span>
-                  <span className="mt-0.5 text-[11px] opacity-75">過關、維持原排程</span>
+                  <span className="text-sm font-bold">記熟了</span>
                 </button>
               </div>
             ) : (
@@ -728,7 +725,7 @@ export function VocabExtraPractice({
                 className="flex w-full items-center justify-center gap-2 rounded-2xl bg-stone-900 px-5 py-3.5 text-sm font-bold text-white transition active:scale-[0.99] hover:bg-stone-800"
               >
                 <RotateCw className="h-4 w-4" />
-                顯示字義與例句
+                顯示答案
               </button>
             )}
           </div>
