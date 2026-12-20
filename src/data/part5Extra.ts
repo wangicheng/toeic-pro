@@ -610,7 +610,7 @@ const RAW_PART5_ADVANCED: RawPart5[] = [
     '財報比較動詞 (exceed 超越)',
     '看到 `____ + 預期目標 (projections / expectations) + by + 百分比` → 秒選 `exceeded`（超越）！',
     '受惠於強勁的節慶需求，季度銷售數字比我們最初的預測高出將近百分之十八。',
-    '`exceed expectations / projections / the budget`（超出預期／預算）為 600–700 必背搭配。',
+    '`exceed expectations / projections / the budget`（超出預期／預算）為多益高頻商務搭配。',
   ],
 ];
 

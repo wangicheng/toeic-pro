@@ -135,7 +135,7 @@ const PART2_CORE_QUESTIONS: Part2Question[] = [
     choicesZh: ['我還沒去卸貨碼頭看過。', '下個月走空運。', '這艘船黎明時出發。'],
     answer: 0,
     trapWords: ['shipment / ship'],
-    trapTip: '多益 600 分必勝心法：「我還沒確認 / 你問別人 / 視情況而定」這類萬用間接回答，命中率極高！',
+    trapTip: '高頻解題心法：「我還沒確認 / 你問別人 / 視情況而定」這類萬用間接回答，命中率極高！',
     explanationZh: '說話者不確定貨到了沒，用 `I haven’t checked...` 自然回應；(C) 用 `ship` 干擾 `shipment`。',
   },
   {

@@ -12,18 +12,18 @@ export const VOCAB_LEVEL_META: Record<
   { label: string; short: string; badgeClass: string }
 > = {
   basic: {
-    label: '基礎必背 (450–600)',
-    short: '450–600',
+    label: '基礎單字',
+    short: '基礎',
     badgeClass: 'bg-stone-100 text-stone-700 border-stone-200',
   },
   target600: {
-    label: '核心實戰 (600–700)',
-    short: '600–700',
+    label: '核心單字',
+    short: '核心',
     badgeClass: 'bg-teal-50 text-teal-800 border-teal-200',
   },
   advanced: {
-    label: '高分進階 (700–850)',
-    short: '700–850',
+    label: '進階單字',
+    short: '進階',
     badgeClass: 'bg-amber-50 text-amber-900 border-amber-200',
   },
 };

@@ -1,7 +1,7 @@
 {
-  "name": "TOEIC Pro — 600分三個月專屬學習工具",
+  "name": "TOEIC Pro",
   "short_name": "TOEIC Pro",
-  "description": "每日 30–60 分鐘零碎時間：FSRS 聽音單字、Part 1/2/5 互動刷題、聽力三步檢討與錯題歸因。",
+  "description": "TOEIC 多益單字記憶與分項刷題練習工具",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#F8F7F4",

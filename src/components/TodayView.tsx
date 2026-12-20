@@ -55,7 +55,6 @@ export function TodayView({
         <div className="flex items-center justify-between gap-3">
           <div>
             <h1 className="text-xl font-bold tracking-tight sm:text-2xl">今日學習</h1>
-            <p className="mt-0.5 text-xs text-teal-100/85">目標 {state.settings.targetScore} 分</p>
           </div>
 
           <div className="flex items-center gap-2.5">

@@ -541,7 +541,7 @@ export default function App() {
                 TOEIC Pro
               </div>
               <div className="text-[11px] font-medium text-teal-700">
-                目標 {state.settings.targetScore} 分
+                多益聽讀練習
               </div>
             </div>
           </div>
@@ -587,7 +587,7 @@ export default function App() {
         <div className="space-y-3">
           <div className="rounded-2xl border border-stone-200 bg-[#FAF9F6] p-3.5">
             <div className="flex items-center justify-between text-xs font-bold text-stone-800">
-              <span>核心字庫進度</span>
+              <span>字庫進度</span>
               <span className="font-mono-num text-teal-700">
                 {vocabLearnedCount}/{allVocab.length}
               </span>
@@ -599,9 +599,6 @@ export default function App() {
                   width: `${Math.min(100, Math.round((vocabLearnedCount / Math.max(1, allVocab.length)) * 100))}%`,
                 }}
               />
-            </div>
-            <div className="mt-2 text-[11px] text-stone-500">
-              配分目標：L 340 + R 260 = 600
             </div>
           </div>
 

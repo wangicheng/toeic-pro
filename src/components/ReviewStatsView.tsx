@@ -14,7 +14,6 @@ import { useMemo, useRef, useState } from 'react';
 import { PART1_QUESTIONS } from '../data/part1';
 import { PART2_QUESTIONS } from '../data/part2';
 import { PART5_QUESTIONS } from '../data/part5';
-import { SCORE_600_TARGETS } from '../data/week1Plan';
 import type { GistSyncConfig, SyncStatus } from '../lib/gistSync';
 import { speakSequence, speakText } from '../lib/speech';
 import { exportStateJson, getLocalDateKey } from '../lib/storage';
@@ -59,6 +58,12 @@ const ALL_QUESTIONS: PracticeQuestion[] = [
 const QUESTION_MAP = new Map<string, PracticeQuestion>(
   ALL_QUESTIONS.map((q) => [q.id, q])
 );
+
+const PRACTICE_PARTS: Array<{ key: PracticePart; label: string }> = [
+  { key: 'part1', label: 'Part 1 照片描述' },
+  { key: 'part2', label: 'Part 2 應答問題' },
+  { key: 'part5', label: 'Part 5 單句填空' },
+];
 
 const FREE_MOCK_SOURCES = [
   'WORD UP 27 題快測',
@@ -178,16 +183,16 @@ export function ReviewStatsView({
       tips.push('完成 10 題以上刷題後，將自動分析各題型弱點。');
     } else {
       if (partStats.part2.rate !== null && partStats.part2.rate < 72) {
-        tips.push(`Part 2 答對率 ${partStats.part2.rate}%（目標 76%），建議優先強化開頭疑問詞與間接回答。`);
+        tips.push(`Part 2 答對率 ${partStats.part2.rate}%，建議優先強化開頭疑問詞與間接回答。`);
       }
       if (partStats.part5.rate !== null && partStats.part5.rate < 68) {
-        tips.push(`Part 5 答對率 ${partStats.part5.rate}%（目標 70%），建議重刷錯題本裡的詞性與連接詞。`);
+        tips.push(`Part 5 答對率 ${partStats.part5.rate}%，建議重刷錯題本裡的詞性與連接詞。`);
       }
       if (partStats.part5.avgSec !== null && partStats.part5.avgSec > 26) {
-        tips.push(`Part 5 均速 ${partStats.part5.avgSec} 秒（目標 24 秒內），看到同字根選項先看空格前後詞性。`);
+        tips.push(`Part 5 均速 ${partStats.part5.avgSec} 秒，建議先判空格前後詞性以加快作答。`);
       }
       if (partStats.part1.rate !== null && partStats.part1.rate >= 80) {
-        tips.push(`Part 1 答對率 ${partStats.part1.rate}%，已達標。`);
+        tips.push(`Part 1 答對率 ${partStats.part1.rate}%，表現穩定。`);
       }
     }
 
@@ -511,20 +516,16 @@ export function ReviewStatsView({
           </div>
 
           <div className="grid gap-4 lg:grid-cols-3">
-            {/* 600 Score Allocation */}
+            {/* Per-Part Accuracy Stats */}
             <div className="rounded-2xl border border-stone-200 bg-white p-4 lg:col-span-2">
               <h2 className="text-sm font-bold text-stone-900">
-                600 分各題型達標進度（L 340 + R 260）
+                各題型答對率統計
               </h2>
 
               <div className="mt-3 space-y-2.5">
-                {SCORE_600_TARGETS.filter((r) => r.inV1).map((row) => {
-                  const live =
-                    row.key === 'part1' || row.key === 'part2' || row.key === 'part5'
-                      ? partStats[row.key]
-                      : null;
-                  const currentRate = live?.rate ?? null;
-                  const met = currentRate !== null && currentRate >= row.targetRate;
+                {PRACTICE_PARTS.map((row) => {
+                  const live = partStats[row.key];
+                  const currentRate = live.rate;
 
                   return (
                     <div
@@ -533,37 +534,20 @@ export function ReviewStatsView({
                     >
                       <div className="flex items-center justify-between gap-2 text-xs">
                         <span className="font-bold text-stone-900">{row.label}</span>
+                        <span className="font-mono-num font-bold text-teal-700">
+                          {currentRate !== null ? `${currentRate}%` : '--'}
+                        </span>
+                      </div>
+                      <div className="mt-1 text-xs">
                         <span className="font-mono-num text-stone-500">
-                          目標 {row.targetRate}%
-                        </span>
-                      </div>
-                      <div className="mt-1.5 flex items-center justify-between text-xs">
-                        <span className="font-mono-num text-stone-600">
                           {currentRate !== null
-                            ? `${currentRate}%（${live?.correct}/${live?.total}，均速 ${live?.avgSec}s）`
-                            : '尚無紀錄'}
+                            ? `答對 ${live.correct} / ${live.total} 題 · 均速 ${live.avgSec}s`
+                            : '尚無作答紀錄'}
                         </span>
-                        {currentRate !== null && (
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                              met
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-amber-100 text-amber-800'
-                            }`}
-                          >
-                            {met ? '達標 ✓' : `差 ${row.targetRate - currentRate}%`}
-                          </span>
-                        )}
                       </div>
-                      <div className="relative mt-2 h-2 w-full overflow-hidden rounded-full bg-stone-200">
+                      <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-stone-200">
                         <div
-                          className="absolute top-0 bottom-0 z-10 w-0.5 bg-stone-900/60"
-                          style={{ left: `${row.targetRate}%` }}
-                        />
-                        <div
-                          className={`h-full rounded-full transition-all duration-500 ${
-                            met ? 'bg-emerald-500' : 'bg-teal-600'
-                          }`}
+                          className="h-full rounded-full bg-teal-600 transition-all duration-500"
                           style={{ width: `${currentRate ?? 0}%` }}
                         />
                       </div>
@@ -714,7 +698,7 @@ export function ReviewStatsView({
                         <span className="font-mono-num text-[11px] text-stone-400">{log.date}</span>
                       </div>
                       <div className="font-mono-num mt-1 text-xs text-stone-600">
-                        總分 <strong className={log.total >= 600 ? 'text-emerald-700' : 'text-teal-700'}>{log.total}</strong>（L {log.listening} + R {log.reading}）
+                        總分 <strong className="text-teal-700">{log.total}</strong>（L {log.listening} + R {log.reading}）
                       </div>
                       {log.note && <div className="mt-0.5 text-[11px] text-stone-500">{log.note}</div>}
                     </div>

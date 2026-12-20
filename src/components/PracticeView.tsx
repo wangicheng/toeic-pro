@@ -467,8 +467,8 @@ export function PracticeView({
             className="rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs font-semibold text-stone-800 shadow-2xs"
           >
             <option value="all">全部難度（210 題）</option>
-            <option value="advanced">進階 600–700（150 題）</option>
-            <option value="core">基礎打底（60 題）</option>
+            <option value="advanced">進階題（150 題）</option>
+            <option value="core">基礎題（60 題）</option>
           </select>
         </div>
 
@@ -592,8 +592,8 @@ export function PracticeView({
 
         <p className="mt-4 text-xs leading-relaxed text-stone-600">
           {accuracy >= 75
-            ? '表現很穩！已達到多益 600–700 的安全線，趁手感正熱可以再抽一組新題，或明天繼續保持節奏。'
-            : '這組 600–700 進階陷阱很有練到！答錯的題目都已自動存進錯題本，記得定期回來清空。'}
+            ? '本回合表現很穩！趁手感正熱可以再抽下一組新題，或稍後繼續保持節奏。'
+            : '答錯的題目已自動存進錯題本，記得定期回來重練以強化弱點。'}
         </p>
 
         <div className="mt-6 flex flex-wrap justify-center gap-3">

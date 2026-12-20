@@ -53,7 +53,7 @@ const PART5_CORE_QUESTIONS: Part5Question[] = [
     choices: ['to', 'for', 'with', 'at'],
     answer: 1,
     grammarTag: '高頻固定搭配',
-    fastTip: '多益 600 必背鐵律：`be responsible for + N / V-ing`（負責…），看到直接 3 秒選！',
+    fastTip: '高頻必背搭配：`be responsible for + N / V-ing`（負責…），看到直接 3 秒選！',
     translationZh: '行銷團隊負責更新公司的社群媒體帳號。',
     explanationZh: '`be responsible for` 為固定片語，後接名詞或動名詞（`updating`）。',
   },

@@ -21,7 +21,7 @@ const RAW_PART1_ADVANCED: Part1Question[] = [
     ],
     answer: 0,
     keyVerbs: ['operate a machine', 'lid raised', 'disassemble'],
-    trapTip: '600–700 進階考點：附帶狀態片語 `with + 受詞 + 過去分詞 (with the lid raised)`，專門形容物件當下狀態！',
+    trapTip: '常見進階考點：附帶狀態片語 `with + 受詞 + 過去分詞 (with the lid raised)`，專門形容物件當下狀態！',
     explanationZh: '男士站立操作影印機且機蓋開啟，(A) 的 `with the lid raised` 精準描述細節；(B)(C) 皆為無中生有的動作。',
   },
   {
