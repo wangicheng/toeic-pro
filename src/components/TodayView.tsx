@@ -125,31 +125,38 @@ export function TodayView({
             </div>
             <div>
               <h2 className="text-base font-bold text-stone-900">分項刷題</h2>
-              <div className="text-xs text-stone-500">Part 1 / 2 / 5 快速開始</div>
+              <div className="text-xs text-stone-500">Part 1 / 2 / 5 / 6 快速開始</div>
             </div>
           </div>
 
-          <div className="mt-4 grid grid-cols-4 gap-1.5">
+          <div className="mt-4 grid grid-cols-5 gap-1.5">
             <button
               type="button"
               onClick={() => onStartPartPractice('part1')}
               className="rounded-xl border border-stone-200 bg-stone-50 py-2.5 text-xs font-bold text-stone-800 transition hover:border-teal-400 hover:bg-teal-50"
             >
-              Part 1
+              P1
             </button>
             <button
               type="button"
               onClick={() => onStartPartPractice('part2')}
               className="rounded-xl border border-stone-200 bg-stone-50 py-2.5 text-xs font-bold text-stone-800 transition hover:border-teal-400 hover:bg-teal-50"
             >
-              Part 2
+              P2
             </button>
             <button
               type="button"
               onClick={() => onStartPartPractice('part5')}
               className="rounded-xl border border-stone-200 bg-stone-50 py-2.5 text-xs font-bold text-stone-800 transition hover:border-teal-400 hover:bg-teal-50"
             >
-              Part 5
+              P5
+            </button>
+            <button
+              type="button"
+              onClick={() => onStartPartPractice('part6')}
+              className="rounded-xl border border-stone-200 bg-stone-50 py-2.5 text-xs font-bold text-stone-800 transition hover:border-teal-400 hover:bg-teal-50"
+            >
+              P6
             </button>
             <button
               type="button"

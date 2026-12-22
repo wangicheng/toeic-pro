@@ -1,5 +1,6 @@
 import type {
   AttemptRecord,
+  Part6Question,
   PracticeQuestion,
   QuestionDifficulty,
 } from '../types/toeic';
@@ -111,6 +112,81 @@ export function pickSmartQuestions<T extends PracticeQuestion>(
   return {
     questions: [...chosenUnseen, ...sortedSeen.slice(0, needed)],
     unseenCount: chosenUnseen.length,
+  };
+}
+
+export function pickSmartPart6Passages(
+  pool: Part6Question[],
+  attempts: AttemptRecord[],
+  passageCount: number,
+  filter: DifficultyFilter = 'all'
+): { questions: Part6Question[]; unseenPassageCount: number } {
+  const scoped = filterByDifficulty(pool, filter);
+  if (scoped.length === 0) return { questions: [], unseenPassageCount: 0 };
+
+  // Group blanks by passageId keeping blankNumber 1..4 order
+  const byPassage = new Map<string, Part6Question[]>();
+  for (const q of scoped) {
+    const arr = byPassage.get(q.passageId) ?? [];
+    arr.push(q);
+    byPassage.set(q.passageId, arr);
+  }
+  for (const arr of byPassage.values()) {
+    arr.sort((a, b) => a.blankNumber - b.blankNumber);
+  }
+
+  const statsMap = new Map<string, { total: number; wrong: number; lastTs: number }>();
+  for (const att of attempts) {
+    const prev = statsMap.get(att.questionId) || { total: 0, wrong: 0, lastTs: 0 };
+    const ts = new Date(att.timestamp).getTime() || 0;
+    statsMap.set(att.questionId, {
+      total: prev.total + 1,
+      wrong: prev.wrong + (att.correct ? 0 : 1),
+      lastTs: Math.max(prev.lastTs, ts),
+    });
+  }
+
+  const unseenPassages: Part6Question[][] = [];
+  const seenPassages: Array<{ items: Part6Question[]; wrongRate: number; lastTs: number }> = [];
+
+  for (const items of byPassage.values()) {
+    const anySeen = items.some((q) => statsMap.has(q.id));
+    if (!anySeen) {
+      unseenPassages.push(items);
+    } else {
+      let tot = 0;
+      let wrg = 0;
+      let lastTs = 0;
+      for (const q of items) {
+        const s = statsMap.get(q.id);
+        if (s) {
+          tot += s.total;
+          wrg += s.wrong;
+          lastTs = Math.max(lastTs, s.lastTs);
+        }
+      }
+      seenPassages.push({ items, wrongRate: wrg / Math.max(1, tot), lastTs });
+    }
+  }
+
+  const pickedUnseen = shuffleCopy(unseenPassages).slice(0, passageCount);
+  if (pickedUnseen.length >= passageCount) {
+    return {
+      questions: pickedUnseen.flat(),
+      unseenPassageCount: pickedUnseen.length,
+    };
+  }
+
+  const needed = passageCount - pickedUnseen.length;
+  seenPassages.sort((a, b) => {
+    if (b.wrongRate !== a.wrongRate) return b.wrongRate - a.wrongRate;
+    return a.lastTs - b.lastTs;
+  });
+
+  const pickedSeen = seenPassages.slice(0, needed).map((x) => x.items);
+  return {
+    questions: [...pickedUnseen, ...pickedSeen].flat(),
+    unseenPassageCount: pickedUnseen.length,
   };
 }
 

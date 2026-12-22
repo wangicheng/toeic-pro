@@ -14,6 +14,7 @@ import { useMemo, useRef, useState } from 'react';
 import { PART1_QUESTIONS } from '../data/part1';
 import { PART2_QUESTIONS } from '../data/part2';
 import { PART5_QUESTIONS } from '../data/part5';
+import { PART6_QUESTIONS } from '../data/part6';
 import type { GistSyncConfig, SyncStatus } from '../lib/gistSync';
 import { speakSequence, speakText } from '../lib/speech';
 import { exportStateJson, getLocalDateKey } from '../lib/storage';
@@ -54,6 +55,7 @@ const ALL_QUESTIONS: PracticeQuestion[] = [
   ...PART1_QUESTIONS,
   ...PART2_QUESTIONS,
   ...PART5_QUESTIONS,
+  ...PART6_QUESTIONS,
 ];
 const QUESTION_MAP = new Map<string, PracticeQuestion>(
   ALL_QUESTIONS.map((q) => [q.id, q])
@@ -63,6 +65,7 @@ const PRACTICE_PARTS: Array<{ key: PracticePart; label: string }> = [
   { key: 'part1', label: 'Part 1 照片描述' },
   { key: 'part2', label: 'Part 2 應答問題' },
   { key: 'part5', label: 'Part 5 單句填空' },
+  { key: 'part6', label: 'Part 6 短文填空' },
 ];
 
 const FREE_MOCK_SOURCES = [
@@ -125,7 +128,7 @@ export function ReviewStatsView({
 
   // Per-part accuracy & speed metrics
   const partStats = useMemo(() => {
-    const parts: PracticePart[] = ['part1', 'part2', 'part5'];
+    const parts: PracticePart[] = ['part1', 'part2', 'part5', 'part6'];
     const result: Record<
       PracticePart,
       { total: number; correct: number; rate: number | null; avgSec: number | null }
@@ -133,6 +136,7 @@ export function ReviewStatsView({
       part1: { total: 0, correct: 0, rate: null, avgSec: null },
       part2: { total: 0, correct: 0, rate: null, avgSec: null },
       part5: { total: 0, correct: 0, rate: null, avgSec: null },
+      part6: { total: 0, correct: 0, rate: null, avgSec: null },
     };
 
     for (const p of parts) {
@@ -262,6 +266,9 @@ export function ReviewStatsView({
   const getQuestionPreview = (q: PracticeQuestion) => {
     if (q.part === 'part1') return `[Part 1] ${q.sceneCaption}`;
     if (q.part === 'part2') return `[Part 2] ${q.question}`;
+    if (q.part === 'part6') {
+      return `[Part 6 · #${q.blankNumber}${q.isSentenceInsertion ? ' 句子插入' : ''}] ${q.title}`;
+    }
     return `[Part 5] ${q.sentence}`;
   };
 
@@ -326,6 +333,7 @@ export function ReviewStatsView({
                 <option value="part1">Part 1</option>
                 <option value="part2">Part 2</option>
                 <option value="part5">Part 5</option>
+                <option value="part6">Part 6</option>
               </select>
 
               <select
@@ -411,7 +419,7 @@ export function ReviewStatsView({
                       </div>
 
                       <div className="flex items-center gap-2">
-                        {q.part !== 'part5' && (
+                        {(q.part === 'part1' || q.part === 'part2') && (
                           <button
                             type="button"
                             onClick={() => {
@@ -460,7 +468,9 @@ export function ReviewStatsView({
                       </div>
                       <div className="mt-1">
                         <strong>重點：</strong>
-                        <RichText text={q.part === 'part5' ? q.fastTip : q.trapTip} />
+                        <RichText
+                          text={q.part === 'part5' || q.part === 'part6' ? q.fastTip : q.trapTip}
+                        />
                       </div>
                     </div>
 
@@ -816,6 +826,20 @@ export function ReviewStatsView({
               </div>
             </div>
           </div>
+          </div>
+
+          <div className="rounded-2xl border border-stone-200 bg-stone-50/70 px-4 py-3 text-[11px] leading-relaxed text-stone-500">
+            <strong className="text-stone-700">字庫語料來源與授權：</strong>
+            多益核心單字對齊{' '}
+            <a
+              href="https://www.newgeneralservicelist.com/toeic-service-list"
+              target="_blank"
+              rel="noreferrer"
+              className="font-semibold text-teal-700 underline decoration-teal-300 underline-offset-2 hover:text-teal-900"
+            >
+              TOEIC Service List (TSL 1.2)
+            </a>{' '}
+            與 NGSL 1.2（Charles Browne, Brent Culligan &amp; Joe Phillips，依 CC BY-SA 4.0 授權使用）。
           </div>
         </div>
       )}

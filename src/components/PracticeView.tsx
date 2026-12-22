@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Clock,
   Eye,
+  FileText,
   Headphones,
   Layers,
   Play,
@@ -15,18 +16,21 @@ import {
   Square,
   Volume2,
   XCircle,
+  Zap,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PART1_QUESTIONS } from '../data/part1';
 import { PART2_QUESTIONS } from '../data/part2';
 import { PART5_QUESTIONS } from '../data/part5';
+import { PART6_QUESTIONS } from '../data/part6';
 import {
   getPartCoverage,
   pickMixedSession,
+  pickSmartPart6Passages,
   pickSmartQuestions,
   type DifficultyFilter,
 } from '../lib/questionPicker';
-import { speakSequence, speakText, stopSpeaking } from '../lib/speech';
+import { ACCENT_LABELS, speakSequence, speakText, stopSpeaking } from '../lib/speech';
 import type {
   AccentOption,
   AppState,
@@ -76,7 +80,10 @@ const ALL_QUESTIONS: PracticeQuestion[] = [
   ...PART1_QUESTIONS,
   ...PART2_QUESTIONS,
   ...PART5_QUESTIONS,
+  ...PART6_QUESTIONS,
 ];
+
+const ALL_ACCENTS: AccentOption[] = ['en-US', 'en-GB', 'en-AU'];
 
 const QUESTION_MAP = new Map<string, PracticeQuestion>(
   ALL_QUESTIONS.map((q) => [q.id, q])
@@ -103,6 +110,14 @@ export function PracticeView({
   onUpdateSettings,
 }: Props) {
   const [difficultyFilter, setDifficultyFilter] = useState<DifficultyFilter>('all');
+  const [part2ExamMode, setPart2ExamMode] = useState(false);
+  const [questionAccent, setQuestionAccent] = useState<AccentOption>(state.settings.accent);
+  const [hasPlayedExamAudio, setHasPlayedExamAudio] = useState(false);
+  const [examCountdown, setExamCountdown] = useState<number | null>(null);
+  const [showPart6Zh, setShowPart6Zh] = useState(false);
+  const [passageAnswers, setPassageAnswers] = useState<
+    Record<string, { selected: number; correct: boolean }>
+  >({});
   const [pinnedWordIds, setPinnedWordIds] = useState<string[]>([]);
   const [sessionTitle, setSessionTitle] = useState<string | null>(null);
   const [lastLauncher, setLastLauncher] = useState<LastLauncher>(null);
@@ -141,6 +156,8 @@ export function PracticeView({
       setReviewStep(1);
       setThreeStepDoneLocally(false);
       setSessionResults([]);
+      setPassageAnswers({});
+      setShowPart6Zh(false);
       setElapsedSec(0);
       questionStartRef.current = Date.now();
     },
@@ -149,6 +166,24 @@ export function PracticeView({
 
   const launchSmartPart = useCallback(
     (part: PracticePart, count: number, filter: DifficultyFilter) => {
+      if (part === 'part6') {
+        const { questions } = pickSmartPart6Passages(
+          PART6_QUESTIONS,
+          state.attempts,
+          count,
+          filter
+        );
+        if (questions.length === 0) return;
+        const passageNum = Math.ceil(questions.length / 4);
+        startSession(`Part 6（${passageNum} 篇 · ${questions.length} 題）`, questions, {
+          type: 'part',
+          part,
+          count,
+          filter,
+        });
+        return;
+      }
+
       const pool: PracticeQuestion[] =
         part === 'part1'
           ? PART1_QUESTIONS
@@ -208,7 +243,7 @@ export function PracticeView({
     } else if (initialPreset.kind === 'part') {
       launchSmartPart(
         initialPreset.part,
-        initialPreset.part === 'part1' ? 6 : 8,
+        initialPreset.part === 'part6' ? 2 : initialPreset.part === 'part1' ? 6 : 8,
         difficultyFilter
       );
     } else if (initialPreset.kind === 'mistakes') {
@@ -235,10 +270,11 @@ export function PracticeView({
   }, [currentQuestion, selectedChoice, sessionFinished]);
 
   const playCurrentListening = useCallback(
-    (q: PracticeQuestion) => {
-      if (q.part === 'part5') return;
+    (q: PracticeQuestion, overrideAccent?: AccentOption, isExamPlay = false) => {
+      if (q.part !== 'part1' && q.part !== 'part2') return;
       setIsPlayingAudio(true);
 
+      const useAccent = overrideAccent ?? accent;
       const labelRate = Math.min(speechRate, 0.95);
 
       if (q.part === 'part1') {
@@ -256,7 +292,7 @@ export function PracticeView({
           },
         ]);
         speakSequence(segments, {
-          accent,
+          accent: useAccent,
           rate: speechRate,
           onSegmentStart: (segId) => setActiveSegmentId(segId),
           onComplete: () => {
@@ -266,28 +302,32 @@ export function PracticeView({
         });
       } else if (q.part === 'part2') {
         const segments = [
-          { id: 'question', text: q.question, pauseAfterMs: 900 },
+          { id: 'question', text: q.question, pauseAfterMs: isExamPlay ? 700 : 900 },
           ...q.choices.flatMap((c, idx) => [
             {
               id: `opt-${idx}`,
               text: `${OPTION_LETTERS[idx]}.`,
-              pauseAfterMs: 450,
+              pauseAfterMs: 420,
               rateOverride: labelRate,
             },
             {
               id: `opt-${idx}`,
               text: c,
-              pauseAfterMs: 750,
+              pauseAfterMs: isExamPlay ? 650 : 750,
             },
           ]),
         ];
         speakSequence(segments, {
-          accent,
+          accent: useAccent,
           rate: speechRate,
           onSegmentStart: (segId) => setActiveSegmentId(segId),
           onComplete: () => {
             setIsPlayingAudio(false);
             setActiveSegmentId(null);
+            if (isExamPlay) {
+              setHasPlayedExamAudio(true);
+              setExamCountdown(5);
+            }
           },
         });
       }
@@ -302,14 +342,25 @@ export function PracticeView({
     setReviewStep(1);
     setThreeStepDoneLocally(false);
     setElapsedSec(0);
+    setHasPlayedExamAudio(false);
+    setExamCountdown(null);
+    setShowPart6Zh(false);
     questionStartRef.current = Date.now();
     stopSpeaking();
     setIsPlayingAudio(false);
     setActiveSegmentId(null);
 
-    if (currentQuestion && currentQuestion.part !== 'part5' && state.settings.autoPlayAudio) {
+    const isListeningQ =
+      currentQuestion && (currentQuestion.part === 'part1' || currentQuestion.part === 'part2');
+    const isExamP2 = Boolean(part2ExamMode && currentQuestion?.part === 'part2');
+    const nextAccent: AccentOption = isExamP2
+      ? ALL_ACCENTS[Math.floor(Math.random() * ALL_ACCENTS.length)]
+      : accent;
+    setQuestionAccent(nextAccent);
+
+    if (isListeningQ && (state.settings.autoPlayAudio || isExamP2)) {
       const timer = window.setTimeout(() => {
-        playCurrentListening(currentQuestion);
+        playCurrentListening(currentQuestion, nextAccent, isExamP2);
       }, 280);
       return () => {
         window.clearTimeout(timer);
@@ -317,7 +368,24 @@ export function PracticeView({
       };
     }
     return () => stopSpeaking();
-  }, [currentQuestion, playCurrentListening, state.settings.autoPlayAudio]);
+  }, [currentQuestion, playCurrentListening, state.settings.autoPlayAudio, part2ExamMode, accent]);
+
+  // Part 2 Exam Mode 5-second answer countdown after audio ends
+  useEffect(() => {
+    if (
+      !part2ExamMode ||
+      currentQuestion?.part !== 'part2' ||
+      selectedChoice !== null ||
+      examCountdown === null ||
+      examCountdown <= 0
+    ) {
+      return;
+    }
+    const t = window.setTimeout(() => {
+      setExamCountdown((c) => (c !== null && c > 0 ? c - 1 : 0));
+    }, 1000);
+    return () => window.clearTimeout(t);
+  }, [part2ExamMode, currentQuestion?.part, selectedChoice, examCountdown]);
 
   const handleSelectOption = (index: number) => {
     if (!currentQuestion || selectedChoice !== null) return;
@@ -330,6 +398,17 @@ export function PracticeView({
 
     setSelectedChoice(index);
     setReviewStep(isCorrect ? 2 : 1);
+    setExamCountdown(null);
+
+    if (currentQuestion.part === 'part6') {
+      setPassageAnswers((prev) => ({
+        ...prev,
+        [`${currentQuestion.passageId}-${currentQuestion.blankNumber}`]: {
+          selected: index,
+          correct: isCorrect,
+        },
+      }));
+    }
 
     setSessionResults((prev) => [
       ...prev,
@@ -356,7 +435,7 @@ export function PracticeView({
     setActiveSegmentId(segId);
     setIsPlayingAudio(true);
     speakText(text, {
-      accent,
+      accent: part2ExamMode && currentQuestion?.part === 'part2' ? questionAccent : accent,
       rate: speechRate,
       onEnd: () => {
         setIsPlayingAudio(false);
@@ -378,7 +457,13 @@ export function PracticeView({
   }, [allVocab]);
 
   const matchedAnswerVocab = useMemo(() => {
-    if (!currentQuestion || currentQuestion.part !== 'part5') return null;
+    if (!currentQuestion) return null;
+    if (
+      currentQuestion.part !== 'part5' &&
+      !(currentQuestion.part === 'part6' && !currentQuestion.isSentenceInsertion)
+    ) {
+      return null;
+    }
     const raw = currentQuestion.choices[currentQuestion.answer].trim().toLowerCase();
     const candidates = [
       raw,
@@ -415,10 +500,23 @@ export function PracticeView({
     () => getPartCoverage(PART5_QUESTIONS, state.attempts, difficultyFilter),
     [state.attempts, difficultyFilter]
   );
+  const covP6 = useMemo(
+    () => getPartCoverage(PART6_QUESTIONS, state.attempts, difficultyFilter),
+    [state.attempts, difficultyFilter]
+  );
   const totalCov = useMemo(
     () => getPartCoverage(ALL_QUESTIONS, state.attempts, difficultyFilter),
     [state.attempts, difficultyFilter]
   );
+  const diffCounts = useMemo(() => {
+    let core = 0;
+    let advanced = 0;
+    for (const q of ALL_QUESTIONS) {
+      if ((q.difficulty ?? 'core') === 'advanced') advanced += 1;
+      else core += 1;
+    }
+    return { all: ALL_QUESTIONS.length, core, advanced };
+  }, []);
 
   // ===== LOBBY VIEW (Clean & Compact — Zero Pill Crowding) =====
   if (!sessionTitle || queue.length === 0) {
@@ -427,7 +525,10 @@ export function PracticeView({
         part: 'part1' as const,
         title: 'Part 1 照片描述',
         cov: covP1,
-        counts: [6, 12],
+        buttons: [
+          { count: 6, label: '開始 6 題' },
+          { count: 12, label: '開始 12 題' },
+        ],
         barClass: 'bg-amber-500',
         primaryClass: 'bg-teal-700 text-white hover:bg-teal-800',
       },
@@ -435,7 +536,10 @@ export function PracticeView({
         part: 'part2' as const,
         title: 'Part 2 應答問題',
         cov: covP2,
-        counts: [8, 15],
+        buttons: [
+          { count: 10, label: '開始 10 題' },
+          { count: 15, label: '開始 15 題' },
+        ],
         barClass: 'bg-teal-600',
         primaryClass: 'bg-teal-700 text-white hover:bg-teal-800',
       },
@@ -443,8 +547,22 @@ export function PracticeView({
         part: 'part5' as const,
         title: 'Part 5 單句填空',
         cov: covP5,
-        counts: [8, 15],
+        buttons: [
+          { count: 10, label: '開始 10 題' },
+          { count: 15, label: '開始 15 題' },
+        ],
         barClass: 'bg-indigo-600',
+        primaryClass: 'bg-stone-900 text-white hover:bg-stone-800',
+      },
+      {
+        part: 'part6' as const,
+        title: 'Part 6 短文填空',
+        cov: covP6,
+        buttons: [
+          { count: 2, label: '開始 2 篇（8 題）' },
+          { count: 4, label: '開始 4 篇（16 題）' },
+        ],
+        barClass: 'bg-emerald-600',
         primaryClass: 'bg-stone-900 text-white hover:bg-stone-800',
       },
     ];
@@ -466,21 +584,21 @@ export function PracticeView({
             aria-label="選擇難度"
             className="rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs font-semibold text-stone-800 shadow-2xs"
           >
-            <option value="all">全部難度（210 題）</option>
-            <option value="advanced">進階題（150 題）</option>
-            <option value="core">基礎題（60 題）</option>
+            <option value="all">全部難度（{diffCounts.all} 題）</option>
+            <option value="advanced">進階題（{diffCounts.advanced} 題）</option>
+            <option value="core">基礎題（{diffCounts.core} 題）</option>
           </select>
         </div>
 
-        {/* 3 Clean Part Cards */}
-        <div className="grid gap-3 md:grid-cols-3">
+        {/* 4 Clean Part Cards (2x2 Grid) */}
+        <div className="grid gap-3 md:grid-cols-2">
           {partCards.map((card) => (
             <div
               key={card.part}
               className="flex flex-col justify-between rounded-2xl border border-stone-200 bg-white p-4 shadow-2xs"
             >
               <div>
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <h2 className="text-base font-bold text-stone-900">{card.title}</h2>
                   <span className="font-mono-num text-xs text-stone-500">
                     {card.cov.attempted}/{card.cov.total}
@@ -494,21 +612,37 @@ export function PracticeView({
                     }}
                   />
                 </div>
+
+                {card.part === 'part2' && (
+                  <label className="mt-3 flex cursor-pointer items-center justify-between rounded-xl border border-stone-100 bg-stone-50/80 px-3 py-2 text-xs">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-stone-700">
+                      <Zap className="h-3.5 w-3.5 text-amber-600" />
+                      實戰盲聽（3 國口音・限播一次・5s）
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={part2ExamMode}
+                      onChange={(e) => setPart2ExamMode(e.target.checked)}
+                      className="h-4 w-4 accent-teal-700"
+                    />
+                  </label>
+                )}
               </div>
 
               <div className="mt-4 grid grid-cols-2 gap-2">
-                {card.counts.map((cnt, idx) => (
+                {card.buttons.map((btn, idx) => (
                   <button
-                    key={cnt}
+                    key={btn.count}
                     type="button"
-                    onClick={() => launchSmartPart(card.part, cnt, difficultyFilter)}
-                    className={`rounded-xl py-2.5 text-xs font-semibold transition ${
+                    disabled={card.cov.total === 0}
+                    onClick={() => launchSmartPart(card.part, btn.count, difficultyFilter)}
+                    className={`rounded-xl py-2.5 text-xs font-semibold transition disabled:opacity-40 ${
                       idx === 0
                         ? card.primaryClass
                         : 'border border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100'
                     }`}
                   >
-                    開始 {cnt} 題
+                    {btn.label}
                   </button>
                 ))}
               </div>
@@ -632,6 +766,7 @@ export function PracticeView({
   const isAnswered = selectedChoice !== null;
   const isCorrect = isAnswered && selectedChoice === currentQuestion.answer;
   const isListening = currentQuestion.part === 'part1' || currentQuestion.part === 'part2';
+  const isExamPart2 = part2ExamMode && currentQuestion.part === 'part2';
   const mistakeEntry = state.mistakes[currentQuestion.id];
   const selectedReasons = mistakeEntry?.reasons || [];
 
@@ -643,7 +778,12 @@ export function PracticeView({
   };
 
   const showTranscriptNow =
-    !isListening || peekTextBeforeAnswer || (isAnswered && reviewStep === 2);
+    !isListening || (!isExamPart2 && peekTextBeforeAnswer) || (isAnswered && reviewStep === 2);
+
+  const paceWarning =
+    !isAnswered &&
+    ((currentQuestion.part === 'part5' && elapsedSec > 20) ||
+      (currentQuestion.part === 'part6' && elapsedSec > 30));
 
   return (
     <div className="mx-auto max-w-3xl space-y-4">
@@ -664,9 +804,26 @@ export function PracticeView({
           <span className="text-xs font-bold text-stone-800 sm:text-sm">{sessionTitle}</span>
         </div>
 
-        <div className="flex items-center gap-3">
-          <span className="font-mono-num inline-flex items-center gap-1 rounded-full bg-stone-100 px-2.5 py-1 text-xs text-stone-600">
-            <Clock className="h-3.5 w-3.5 text-stone-400" />
+        <div className="flex items-center gap-2.5">
+          {isExamPart2 && !isAnswered && examCountdown !== null && (
+            <span
+              className={`font-mono-num inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold ${
+                examCountdown === 0
+                  ? 'bg-rose-100 text-rose-700'
+                  : 'bg-amber-100 text-amber-800'
+              }`}
+            >
+              {examCountdown === 0 ? '已超時' : `剩 ${examCountdown}s`}
+            </span>
+          )}
+          <span
+            className={`font-mono-num inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs ${
+              paceWarning
+                ? 'bg-amber-100 font-bold text-amber-800'
+                : 'bg-stone-100 text-stone-600'
+            }`}
+          >
+            <Clock className="h-3.5 w-3.5 opacity-70" />
             {elapsedSec}s
           </span>
           <span className="font-mono-num text-xs font-bold text-teal-700">
@@ -690,16 +847,21 @@ export function PracticeView({
             <div className="flex items-center gap-2">
               <button
                 type="button"
+                disabled={isExamPart2 && !isAnswered && hasPlayedExamAudio && !isPlayingAudio}
                 onClick={() => {
                   if (isPlayingAudio) {
                     stopSpeaking();
                     setIsPlayingAudio(false);
                     setActiveSegmentId(null);
                   } else {
-                    playCurrentListening(currentQuestion);
+                    playCurrentListening(
+                      currentQuestion,
+                      isExamPart2 ? questionAccent : accent,
+                      isExamPart2 && !isAnswered
+                    );
                   }
                 }}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold text-white transition ${
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold text-white transition disabled:cursor-not-allowed disabled:bg-stone-300 ${
                   isPlayingAudio
                     ? 'bg-amber-600 hover:bg-amber-700'
                     : 'bg-teal-700 hover:bg-teal-800'
@@ -710,6 +872,11 @@ export function PracticeView({
                     <Square className="h-3.5 w-3.5 fill-current" />
                     停止
                   </>
+                ) : isExamPart2 && !isAnswered && hasPlayedExamAudio ? (
+                  <>
+                    <Zap className="h-3.5 w-3.5" />
+                    實戰限播一次
+                  </>
                 ) : (
                   <>
                     <Play className="h-3.5 w-3.5 fill-current" />
@@ -718,7 +885,7 @@ export function PracticeView({
                 )}
               </button>
 
-              {!isAnswered && (
+              {!isAnswered && !isExamPart2 && (
                 <button
                   type="button"
                   onClick={() => setPeekTextBeforeAnswer((v) => !v)}
@@ -727,6 +894,15 @@ export function PracticeView({
                   <Eye className="h-3.5 w-3.5" />
                   {peekTextBeforeAnswer ? '藏文字' : '看文字'}
                 </button>
+              )}
+
+              {isExamPart2 && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-800 ring-1 ring-amber-200">
+                  <Zap className="h-3 w-3" />
+                  {isAnswered
+                    ? `實戰 · ${ACCENT_LABELS[questionAccent].short}`
+                    : '實戰盲聽'}
+                </span>
               )}
             </div>
 
@@ -847,6 +1023,115 @@ export function PracticeView({
                 </span>
               ))}
             </p>
+          </div>
+        )}
+
+        {/* PART 6 PASSAGE COMPLETION */}
+        {currentQuestion.part === 'part6' && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">
+                  <FileText className="h-3.5 w-3.5" />
+                  Part 6 · {currentQuestion.documentType}
+                </span>
+                <span className="font-mono-num rounded-full bg-stone-100 px-2.5 py-1 text-xs font-bold text-stone-700">
+                  第 {currentQuestion.blankNumber} / 4 格
+                </span>
+                {currentQuestion.isSentenceInsertion && (
+                  <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-900">
+                    句子插入題
+                  </span>
+                )}
+              </div>
+              {isAnswered && (
+                <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-900">
+                  考點：{currentQuestion.grammarTag}
+                </span>
+              )}
+            </div>
+
+            <div className="rounded-2xl border border-stone-200 bg-[#FAF9F6] p-4 sm:p-5">
+              <div className="border-b border-stone-200/80 pb-2.5">
+                <div className="text-sm font-bold text-stone-900 sm:text-base">
+                  {currentQuestion.title}
+                </div>
+                {currentQuestion.meta.length > 0 && (
+                  <div className="mt-1.5 space-y-0.5 text-xs text-stone-500">
+                    {currentQuestion.meta.map((line, idx) => (
+                      <div key={idx}>{line}</div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-3 space-y-3 text-sm leading-relaxed text-stone-800 sm:text-[15px]">
+                {currentQuestion.body.split('\n\n').map((para, pIdx) => {
+                  const parts = para.split(/(____\[\d\]____)/g);
+                  return (
+                    <p key={pIdx}>
+                      {parts.map((partStr, sIdx) => {
+                        const match = /^____\[(\d)\]____$/.exec(partStr);
+                        if (!match) return <span key={sIdx}>{partStr}</span>;
+                        const bn = Number(match[1]);
+                        const isActive = bn === currentQuestion.blankNumber;
+                        const priorKey = `${currentQuestion.passageId}-${bn}`;
+                        const priorAns = passageAnswers[priorKey];
+                        const linkedQ = queue.find(
+                          (q) =>
+                            q.part === 'part6' &&
+                            q.passageId === currentQuestion.passageId &&
+                            q.blankNumber === bn
+                        );
+
+                        if (isActive && isAnswered) {
+                          return (
+                            <span
+                              key={sIdx}
+                              className="mx-1 inline rounded-md bg-emerald-100 px-1.5 py-0.5 font-bold text-emerald-900 ring-1 ring-emerald-300"
+                            >
+                              [{bn}] {currentQuestion.choices[currentQuestion.answer]}
+                            </span>
+                          );
+                        }
+                        if (isActive) {
+                          return (
+                            <span
+                              key={sIdx}
+                              className="mx-1 inline-block rounded-md bg-teal-700 px-2.5 py-0.5 font-mono text-xs font-bold text-white shadow-2xs"
+                            >
+                              [{bn}] ______
+                            </span>
+                          );
+                        }
+                        if (priorAns && linkedQ && linkedQ.part === 'part6') {
+                          return (
+                            <span
+                              key={sIdx}
+                              className={`mx-1 inline rounded-md px-1.5 py-0.5 font-medium ${
+                                priorAns.correct
+                                  ? 'bg-emerald-50 text-emerald-800'
+                                  : 'bg-rose-50 text-rose-800'
+                              }`}
+                            >
+                              {linkedQ.choices[linkedQ.answer]}
+                            </span>
+                          );
+                        }
+                        return (
+                          <span
+                            key={sIdx}
+                            className="mx-1 inline-block rounded-md bg-stone-200/80 px-2 py-0.5 font-mono text-xs font-semibold text-stone-600"
+                          >
+                            [{bn}]
+                          </span>
+                        );
+                      })}
+                    </p>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         )}
 
@@ -1006,7 +1291,11 @@ export function PracticeView({
                       onClick={() => {
                         setReviewStep(s.step);
                         if (s.step === 1 || s.step === 3) {
-                          playCurrentListening(currentQuestion);
+                          playCurrentListening(
+                            currentQuestion,
+                            isExamPart2 ? questionAccent : accent,
+                            false
+                          );
                         }
                       }}
                       className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
@@ -1040,7 +1329,7 @@ export function PracticeView({
 
             {/* Explanation Box */}
             <div className="space-y-2.5 rounded-2xl bg-[#FAF9F6] p-4 text-xs leading-relaxed text-stone-700">
-              {currentQuestion.part === 'part5' ? (
+              {currentQuestion.part === 'part5' || currentQuestion.part === 'part6' ? (
                 <>
                   <div className="flex items-start gap-2 rounded-xl bg-amber-50 p-2.5 text-amber-950">
                     <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
@@ -1049,10 +1338,29 @@ export function PracticeView({
                       <RichText text={currentQuestion.fastTip} />
                     </div>
                   </div>
-                  <div>
-                    <strong>整句翻譯：</strong>
-                    {currentQuestion.translationZh}
-                  </div>
+                  {currentQuestion.part === 'part5' ? (
+                    <div>
+                      <strong>整句翻譯：</strong>
+                      {currentQuestion.translationZh}
+                    </div>
+                  ) : (
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => setShowPart6Zh((v) => !v)}
+                        className="font-semibold text-teal-700 hover:underline"
+                      >
+                        {showPart6Zh ? '收合全文中文翻譯' : '展開全文中文翻譯'}
+                      </button>
+                      {showPart6Zh && (
+                        <div className="mt-2 space-y-2 rounded-xl border border-stone-200 bg-white p-3 text-xs leading-relaxed text-stone-600">
+                          {currentQuestion.bodyZh.split('\n\n').map((p, idx) => (
+                            <p key={idx}>{p}</p>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                   <div>
                     <strong>詳解：</strong>
                     <RichText text={currentQuestion.explanationZh} />

@@ -16,8 +16,10 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { VOCAB_CATEGORY_META, VOCAB_LEVEL_META } from '../data/vocab';
+import { createInitialProgress, previewAllRatings } from '../lib/fsrs';
 import { speakText, stopSpeaking } from '../lib/speech';
-import type { AccentOption, AppState, SpeechRate, VocabWord } from '../types/toeic';
+import type { AccentOption, AppState, FSRSRating, SpeechRate, VocabWord } from '../types/toeic';
+import { RATING_CONFIG } from './vocabRatingConfig';
 
 export type ExtraPracticeMode = 'hardest' | 'recent' | 'all-learned' | 'quiz';
 
@@ -31,6 +33,7 @@ interface Props {
   listeningFirst: boolean;
   autoPlayAudio: boolean;
   onExit: () => void;
+  onRateVocab: (wordId: string, rating: FSRSRating, wasNew: boolean) => void;
   onLogExtraReview: (wordId: string, scheduleTomorrow?: boolean) => void;
   onSwitchMode: (mode: ExtraPracticeMode) => void;
 }
@@ -122,6 +125,7 @@ export function VocabExtraPractice({
   listeningFirst,
   autoPlayAudio,
   onExit,
+  onRateVocab,
   onLogExtraReview,
   onSwitchMode,
 }: Props) {
@@ -172,6 +176,16 @@ export function VocabExtraPractice({
 
   const currentCard = deck[index] || null;
   const isFinished = deck.length > 0 && index >= deck.length;
+
+  const currentProgress = useMemo(() => {
+    if (!currentCard) return null;
+    return state.vocabProgress[currentCard.id] || createInitialProgress(currentCard.id);
+  }, [currentCard, state.vocabProgress]);
+
+  const previews = useMemo(() => {
+    if (!currentProgress) return null;
+    return previewAllRatings(currentProgress);
+  }, [currentProgress]);
 
   const playAudio = useCallback(
     (text: string) => {
@@ -236,26 +250,20 @@ export function VocabExtraPractice({
     [deck, roundKey, autoPlayAudio, playAudio]
   );
 
-  const handleFlashcardPass = useCallback(() => {
-    if (!currentCard) return;
-    seenInSessionRef.current.add(currentCard.id);
-    setUniqueSessionCount(seenInSessionRef.current.size);
-    onLogExtraReview(currentCard.id, false);
-    advanceToNext(index + 1);
-  }, [currentCard, index, onLogExtraReview, advanceToNext]);
-
-  const handleFlashcardMiss = useCallback(
-    (scheduleTomorrow = false) => {
+  const handleFlashcardRate = useCallback(
+    (rating: FSRSRating) => {
       if (!currentCard) return;
       seenInSessionRef.current.add(currentCard.id);
       setUniqueSessionCount(seenInSessionRef.current.size);
-      onLogExtraReview(currentCard.id, scheduleTomorrow);
-      setMissedInRound((prev) =>
-        prev.some((w) => w.id === currentCard.id) ? prev : [...prev, currentCard]
-      );
+      onRateVocab(currentCard.id, rating, false);
+      if (rating === 1 || rating === 2) {
+        setMissedInRound((prev) =>
+          prev.some((w) => w.id === currentCard.id) ? prev : [...prev, currentCard]
+        );
+      }
       advanceToNext(index + 1);
     },
-    [currentCard, index, onLogExtraReview, advanceToNext]
+    [currentCard, index, onRateVocab, advanceToNext]
   );
 
   const handleQuizSelect = useCallback(
@@ -309,12 +317,9 @@ export function VocabExtraPractice({
         if (e.code === 'Space') {
           e.preventDefault();
           setFlipped((f) => !f);
-        } else if (flipped && e.key === '1') {
+        } else if (flipped && ['1', '2', '3', '4'].includes(e.key)) {
           e.preventDefault();
-          handleFlashcardMiss(true);
-        } else if (flipped && e.key === '2') {
-          e.preventDefault();
-          handleFlashcardPass();
+          handleFlashcardRate(Number(e.key) as FSRSRating);
         }
       }
     };
@@ -328,8 +333,7 @@ export function VocabExtraPractice({
     quizSelected,
     index,
     playAudio,
-    handleFlashcardMiss,
-    handleFlashcardPass,
+    handleFlashcardRate,
     handleQuizSelect,
     advanceToNext,
   ]);
@@ -427,14 +431,16 @@ export function VocabExtraPractice({
             </div>
           ) : (
             <p className="mt-1.5 text-xs text-stone-500">
-              記熟 {deck.length - missedInRound.length} · 不熟 {missedInRound.length}
+              熟悉 {deck.length - missedInRound.length} · 需加強 {missedInRound.length}
             </p>
           )}
 
           {missedInRound.length > 0 && (
             <div className="mt-4 rounded-2xl border border-rose-200 bg-rose-50/60 p-3.5 text-left">
               <div className="text-xs font-bold text-rose-900">
-                本輪不熟清單（已排進明天加強）：
+                {mode === 'quiz'
+                  ? `本輪答錯的 ${missedInRound.length} 字（已排進明天加強）：`
+                  : `本輪按「再一次／困難」的 ${missedInRound.length} 字：`}
               </div>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {missedInRound.map((w) => (
@@ -457,7 +463,7 @@ export function VocabExtraPractice({
                 className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-rose-700 sm:text-sm"
               >
                 <RotateCcw className="h-4 w-4" />
-                只重練本輪不熟的 {missedInRound.length} 字
+                重練這 {missedInRound.length} 字
               </button>
             )}
             <button
@@ -586,13 +592,23 @@ export function VocabExtraPractice({
               >
                 {VOCAB_CATEGORY_META[currentCard.category].short}
               </span>
-              <span
-                className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
-                  VOCAB_LEVEL_META[currentCard.level ?? 'basic'].badgeClass
-                }`}
-              >
-                {VOCAB_LEVEL_META[currentCard.level ?? 'basic'].short}
-              </span>
+              {currentCard.tslRank ? (
+                <span className="font-mono-num rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-800">
+                  TSL #{currentCard.tslRank}
+                </span>
+              ) : currentCard.corpus === 'ngsl' ? (
+                <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-800">
+                  NGSL
+                </span>
+              ) : (
+                <span
+                  className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                    VOCAB_LEVEL_META[currentCard.level ?? 'basic'].badgeClass
+                  }`}
+                >
+                  {VOCAB_LEVEL_META[currentCard.level ?? 'basic'].short}
+                </span>
+              )}
             </div>
             <span className="font-mono-num text-xs font-semibold text-stone-500">
               {index + 1} / {deck.length}
@@ -642,6 +658,11 @@ export function VocabExtraPractice({
                       {currentCard.pos}
                     </span>
                   </div>
+                  {currentCard.phonetic && (
+                    <div className="font-mono-num mt-0.5 text-xs text-stone-400 sm:text-sm">
+                      {currentCard.phonetic}
+                    </div>
+                  )}
                   {!flipped && listeningFirst && peekWord && (
                     <button
                       type="button"
@@ -699,24 +720,23 @@ export function VocabExtraPractice({
             )}
           </div>
 
-          {/* Fixed Bottom Thumb Action Dock (ZERO Scrolling Needed!) */}
+          {/* Fixed Bottom Thumb Action Dock (Unified 4-Level FSRS Rating) */}
           <div className="shrink-0 border-t border-stone-100 bg-white p-3.5 sm:px-6 sm:py-4">
-            {flipped ? (
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => handleFlashcardMiss(true)}
-                  className="flex flex-col items-center rounded-2xl border border-rose-200 bg-rose-50 px-3 py-3 text-rose-900 transition active:scale-[0.98] hover:bg-rose-100"
-                >
-                  <span className="text-sm font-bold">不熟</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleFlashcardPass}
-                  className="flex flex-col items-center rounded-2xl border border-emerald-200 bg-emerald-50 px-3 py-3 text-emerald-900 transition active:scale-[0.98] hover:bg-emerald-100"
-                >
-                  <span className="text-sm font-bold">記熟了</span>
-                </button>
+            {flipped && previews ? (
+              <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
+                {RATING_CONFIG.map((btn) => (
+                  <button
+                    key={btn.rating}
+                    type="button"
+                    onClick={() => handleFlashcardRate(btn.rating)}
+                    className={`flex flex-col items-center rounded-2xl border px-1.5 py-2.5 text-center transition active:scale-[0.97] sm:px-2 sm:py-3 ${btn.className}`}
+                  >
+                    <span className="text-xs font-bold sm:text-sm">{btn.label}</span>
+                    <span className="font-mono-num mt-0.5 text-[10px] opacity-80 sm:text-[11px]">
+                      {previews[btn.rating].intervalLabel}
+                    </span>
+                  </button>
+                ))}
               </div>
             ) : (
               <button

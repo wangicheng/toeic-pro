@@ -7,6 +7,7 @@ export type VocabCategory =
   | 'finance';
 
 export type VocabLevel = 'basic' | 'target600' | 'advanced';
+export type VocabCorpus = 'tsl' | 'ngsl' | 'supplement';
 
 export interface VocabWord {
   id: string;
@@ -16,6 +17,9 @@ export interface VocabWord {
   meaning: string;
   category: VocabCategory;
   level?: VocabLevel;
+  corpus?: VocabCorpus;
+  tslRank?: number;
+  ngslRank?: number;
   example: string;
   exampleZh: string;
   collocation: string;
@@ -39,7 +43,7 @@ export interface FSRSProgress {
   lastReview?: string; // ISO timestamp
 }
 
-export type PracticePart = 'part1' | 'part2' | 'part5';
+export type PracticePart = 'part1' | 'part2' | 'part5' | 'part6';
 export type QuestionDifficulty = 'core' | 'advanced';
 
 export type Part1SceneId =
@@ -110,7 +114,48 @@ export interface Part5Question {
   explanationZh: string;
 }
 
-export type PracticeQuestion = Part1Question | Part2Question | Part5Question;
+export type Part6DocumentType =
+  | 'Memo'
+  | 'Email'
+  | 'Notice'
+  | 'Letter'
+  | 'Advertisement'
+  | 'Article';
+
+export interface Part6Passage {
+  passageId: string;
+  difficulty: QuestionDifficulty;
+  documentType: Part6DocumentType;
+  title: string;
+  meta: string[];
+  body: string; // contains ____[1]____ .. ____[4]____
+  bodyZh: string;
+}
+
+export interface Part6Question {
+  id: string; // e.g. 'p6-01-1'
+  part: 'part6';
+  passageId: string;
+  blankNumber: 1 | 2 | 3 | 4;
+  isSentenceInsertion: boolean;
+  difficulty?: QuestionDifficulty;
+  documentType: Part6DocumentType;
+  title: string;
+  meta: string[];
+  body: string;
+  bodyZh: string;
+  choices: [string, string, string, string];
+  answer: 0 | 1 | 2 | 3;
+  grammarTag: string;
+  fastTip: string;
+  explanationZh: string;
+}
+
+export type PracticeQuestion =
+  | Part1Question
+  | Part2Question
+  | Part5Question
+  | Part6Question;
 
 export type MistakeReason =
   | 'vocab'

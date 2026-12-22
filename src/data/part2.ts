@@ -1,5 +1,6 @@
 import type { Part2Question } from '../types/toeic';
 import { PART2_ADVANCED_QUESTIONS } from './part2Extra';
+import { PART2_ETS_PHASE1_QUESTIONS } from './part2Phase1';
 
 const PART2_CORE_QUESTIONS: Part2Question[] = [
   {
@@ -415,4 +416,5 @@ const PART2_CORE_QUESTIONS: Part2Question[] = [
 export const PART2_QUESTIONS: Part2Question[] = [
   ...PART2_CORE_QUESTIONS,
   ...PART2_ADVANCED_QUESTIONS,
+  ...PART2_ETS_PHASE1_QUESTIONS,
 ];

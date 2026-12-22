@@ -1,11 +1,34 @@
-import type { VocabCategory, VocabLevel, VocabWord } from '../types/toeic';
+import type { VocabCategory, VocabCorpus, VocabLevel, VocabWord } from '../types/toeic';
 import { ACTION_EXTRA_WORDS } from './vocab/actionExtra';
+import { NGSL_RANK_LOOKUP, TSL_RANK_LOOKUP, normalizeWordKey } from './vocab/corpusMeta';
 import { FINANCE_EXTRA_WORDS } from './vocab/financeExtra';
 import { MEETING_EXTRA_WORDS } from './vocab/meetingExtra';
 import { OFFICE_EXTRA_WORDS } from './vocab/officeExtra';
 import { SERVICE_EXTRA_WORDS } from './vocab/serviceExtra';
 import { TRAVEL_EXTRA_WORDS } from './vocab/travelExtra';
+import { TSL_EXTRA_WORDS } from './vocab/tslExtra';
 import type { CompactVocabTuple } from './vocab/types';
+
+export const VOCAB_CORPUS_META: Record<
+  VocabCorpus,
+  { label: string; short: string; badgeClass: string }
+> = {
+  tsl: {
+    label: 'TSL 1.2 多益核心',
+    short: 'TSL 1.2',
+    badgeClass: 'bg-teal-50 text-teal-800 border-teal-200',
+  },
+  ngsl: {
+    label: 'NGSL 基礎高頻',
+    short: 'NGSL',
+    badgeClass: 'bg-sky-50 text-sky-800 border-sky-200',
+  },
+  supplement: {
+    label: '延伸商務場景',
+    short: '延伸',
+    badgeClass: 'bg-stone-100 text-stone-600 border-stone-200',
+  },
+};
 
 export const VOCAB_LEVEL_META: Record<
   VocabLevel,
@@ -273,9 +296,22 @@ const EXTRA_PACKS: Array<{ category: VocabCategory; items: CompactVocabTuple[] }
   { category: 'finance', items: FINANCE_EXTRA_WORDS },
 ];
 
+function annotateCorpus(entry: VocabWord): VocabWord {
+  const key = normalizeWordKey(entry.word);
+  const tslRank = entry.tslRank ?? TSL_RANK_LOOKUP[key];
+  if (tslRank !== undefined) {
+    return { ...entry, corpus: 'tsl', tslRank };
+  }
+  const ngslRank = entry.ngslRank ?? NGSL_RANK_LOOKUP[key];
+  if (ngslRank !== undefined) {
+    return { ...entry, corpus: 'ngsl', ngslRank };
+  }
+  return { ...entry, corpus: 'supplement' };
+}
+
 function buildMasterVocab(): VocabWord[] {
   const seen = new Set<string>(BASE_VOCAB.map((w) => w.word.trim().toLowerCase()));
-  const merged: VocabWord[] = [...BASE_VOCAB];
+  const merged: VocabWord[] = BASE_VOCAB.map(annotateCorpus);
 
   for (const pack of EXTRA_PACKS) {
     for (const tuple of pack.items) {
@@ -283,21 +319,62 @@ function buildMasterVocab(): VocabWord[] {
       if (!normalized || seen.has(normalized)) continue;
       seen.add(normalized);
       const slug = normalized.replace(/[^a-z0-9]+/g, '-');
-      merged.push({
-        id: `v-${slug}`,
-        word: tuple[0].trim(),
-        phonetic: '',
-        pos: tuple[1],
-        meaning: tuple[2],
-        category: pack.category,
-        level: tuple[3],
-        collocation: tuple[4],
-        example: tuple[5],
-        exampleZh: tuple[6],
-        synonymTip: tuple[7],
-      });
+      merged.push(
+        annotateCorpus({
+          id: `v-${slug}`,
+          word: tuple[0].trim(),
+          phonetic: '',
+          pos: tuple[1],
+          meaning: tuple[2],
+          category: pack.category,
+          level: tuple[3],
+          collocation: tuple[4],
+          example: tuple[5],
+          exampleZh: tuple[6],
+          synonymTip: tuple[7],
+        })
+      );
     }
   }
+
+  // Merge all official TSL 1.2 words (100% TSL 1.2 coverage)
+  for (const tuple of TSL_EXTRA_WORDS) {
+    const [rank, word, phonetic, pos, meaning, category, collocation, example, exampleZh] = tuple;
+    const normalized = word.trim().toLowerCase();
+    if (!normalized || seen.has(normalized)) continue;
+    seen.add(normalized);
+    const level: VocabLevel = rank <= 420 ? 'basic' : rank <= 840 ? 'target600' : 'advanced';
+    merged.push({
+      id: `v-tsl-${String(rank).padStart(4, '0')}`,
+      word: word.trim(),
+      phonetic,
+      pos,
+      meaning,
+      category,
+      level,
+      corpus: 'tsl',
+      tslRank: rank,
+      collocation,
+      example,
+      exampleZh,
+    });
+  }
+
+  // Order unseen introduction strictly by official corpus frequency:
+  // 1) TSL 1.2 (#1 -> #1250), 2) NGSL 1.2 frequency, 3) Supplemental TOEIC terms
+  const corpusOrder = { tsl: 0, ngsl: 1, supplement: 2 } as const;
+  merged.sort((a, b) => {
+    const ca = corpusOrder[a.corpus ?? 'supplement'];
+    const cb = corpusOrder[b.corpus ?? 'supplement'];
+    if (ca !== cb) return ca - cb;
+    if (a.corpus === 'tsl' && b.corpus === 'tsl') {
+      return (a.tslRank ?? 9999) - (b.tslRank ?? 9999);
+    }
+    if (a.corpus === 'ngsl' && b.corpus === 'ngsl') {
+      return (a.ngslRank ?? 9999) - (b.ngslRank ?? 9999);
+    }
+    return 0;
+  });
 
   return merged;
 }

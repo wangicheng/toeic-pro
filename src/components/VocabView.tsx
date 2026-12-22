@@ -18,7 +18,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { VOCAB_CATEGORY_META, VOCAB_LEVEL_META } from '../data/vocab';
+import { VOCAB_CATEGORY_META, VOCAB_CORPUS_META, VOCAB_LEVEL_META } from '../data/vocab';
 import { createInitialProgress, isDue, previewAllRatings } from '../lib/fsrs';
 import { ACCENT_LABELS, speakText, stopSpeaking } from '../lib/speech';
 import { getLocalDateKey, getOrCreateDaily, parseCustomVocabInput } from '../lib/storage';
@@ -28,10 +28,12 @@ import type {
   FSRSRating,
   SpeechRate,
   VocabCategory,
+  VocabCorpus,
   VocabLevel,
   VocabWord,
 } from '../types/toeic';
 import { VocabExtraPractice, type ExtraPracticeMode } from './VocabExtraPractice';
+import { RATING_CONFIG } from './vocabRatingConfig';
 
 interface Props {
   state: AppState;
@@ -42,38 +44,6 @@ interface Props {
   onImportCustomVocab: (words: VocabWord[]) => void;
 }
 
-const RATING_CONFIG: Array<{
-  rating: FSRSRating;
-  label: string;
-  keyHint: string;
-  className: string;
-}> = [
-  {
-    rating: 1,
-    label: '再一次',
-    keyHint: '1',
-    className: 'border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100',
-  },
-  {
-    rating: 2,
-    label: '困難',
-    keyHint: '2',
-    className: 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100',
-  },
-  {
-    rating: 3,
-    label: '良好',
-    keyHint: '3',
-    className: 'border-teal-200 bg-teal-50 text-teal-800 hover:bg-teal-100',
-  },
-  {
-    rating: 4,
-    label: '簡單',
-    keyHint: '4',
-    className: 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100',
-  },
-];
-
 const ROUND_SIZE = 20;
 
 function buildUniqueStudyRound(
@@ -81,6 +51,7 @@ function buildUniqueStudyRound(
   vocabProgress: AppState['vocabProgress'],
   selectedCategory: VocabCategory | 'all',
   selectedLevel: VocabLevel | 'all',
+  selectedCorpus: VocabCorpus | 'all',
   allowedNewCount: number,
   excludeIds: Set<string>
 ): VocabWord[] {
@@ -89,6 +60,8 @@ function buildUniqueStudyRound(
     if (selectedCategory !== 'all' && w.category !== selectedCategory) return false;
     const lvl = w.level ?? 'basic';
     if (selectedLevel !== 'all' && lvl !== selectedLevel) return false;
+    const corp = w.corpus ?? 'supplement';
+    if (selectedCorpus !== 'all' && corp !== selectedCorpus) return false;
     return true;
   });
 
@@ -155,6 +128,7 @@ export function VocabView({
   const [extraMode, setExtraMode] = useState<ExtraPracticeMode>('hardest');
   const [selectedCategory, setSelectedCategory] = useState<VocabCategory | 'all'>('all');
   const [selectedLevel, setSelectedLevel] = useState<VocabLevel | 'all'>('all');
+  const [selectedCorpus, setSelectedCorpus] = useState<VocabCorpus | 'all'>('all');
   const [showControlsDrawer, setShowControlsDrawer] = useState(false);
   const [browseLimit, setBrowseLimit] = useState(60);
 
@@ -189,6 +163,7 @@ export function VocabView({
     for (const w of allVocab) {
       if (selectedCategory !== 'all' && w.category !== selectedCategory) continue;
       if (selectedLevel !== 'all' && (w.level ?? 'basic') !== selectedLevel) continue;
+      if (selectedCorpus !== 'all' && (w.corpus ?? 'supplement') !== selectedCorpus) continue;
       if (doneInSessionIdsRef.current.has(w.id)) continue;
       const p = state.vocabProgress[w.id];
       if (!p) unseen += 1;
@@ -200,6 +175,7 @@ export function VocabView({
     allVocab,
     selectedCategory,
     selectedLevel,
+    selectedCorpus,
     state.vocabProgress,
     dailyNewVocabLimit,
     extraBatchCount,
@@ -216,6 +192,7 @@ export function VocabView({
       state.vocabProgress,
       selectedCategory,
       selectedLevel,
+      selectedCorpus,
       allowedNew,
       doneInSessionIdsRef.current
     );
@@ -227,7 +204,7 @@ export function VocabView({
     lastSpokenKeyRef.current = null;
     // Intentionally snapshot ONLY when user changes filters, opens extra batch, or clicks Next Round
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedCategory, selectedLevel, extraBatchCount, roundNonce, allVocab.length]);
+  }, [selectedCategory, selectedLevel, selectedCorpus, extraBatchCount, roundNonce, allVocab.length]);
 
   const currentCard = roundDeck[roundIndex] || null;
   const roundFinished = roundDeck.length > 0 && roundIndex >= roundDeck.length;
@@ -343,6 +320,8 @@ export function VocabView({
       if (selectedCategory !== 'all' && w.category !== selectedCategory) return false;
       const lvl = w.level ?? 'basic';
       if (selectedLevel !== 'all' && lvl !== selectedLevel) return false;
+      const corp = w.corpus ?? 'supplement';
+      if (selectedCorpus !== 'all' && corp !== selectedCorpus) return false;
       if (!q) return true;
       return (
         w.word.toLowerCase().includes(q) ||
@@ -350,12 +329,20 @@ export function VocabView({
         w.collocation.toLowerCase().includes(q)
       );
     });
-  }, [allVocab, selectedCategory, selectedLevel, searchText]);
+  }, [allVocab, selectedCategory, selectedLevel, selectedCorpus, searchText]);
 
   const levelCounts = useMemo(() => {
     const counts: Record<VocabLevel, number> = { basic: 0, target600: 0, advanced: 0 };
     for (const w of allVocab) {
       counts[w.level ?? 'basic'] += 1;
+    }
+    return counts;
+  }, [allVocab]);
+
+  const corpusCounts = useMemo(() => {
+    const counts: Record<VocabCorpus, number> = { tsl: 0, ngsl: 0, supplement: 0 };
+    for (const w of allVocab) {
+      counts[w.corpus ?? 'supplement'] += 1;
     }
     return counts;
   }, [allVocab]);
@@ -371,9 +358,11 @@ export function VocabView({
       if (selectedCategory !== 'all' && w.category !== selectedCategory) return false;
       const lvl = w.level ?? 'basic';
       if (selectedLevel !== 'all' && lvl !== selectedLevel) return false;
+      const corp = w.corpus ?? 'supplement';
+      if (selectedCorpus !== 'all' && corp !== selectedCorpus) return false;
       return true;
     });
-  }, [allVocab, state.vocabProgress, selectedCategory, selectedLevel]);
+  }, [allVocab, state.vocabProgress, selectedCategory, selectedLevel, selectedCorpus]);
 
   const allLearnedVocab = useMemo(
     () => allVocab.filter((w) => Boolean(state.vocabProgress[w.id])),
@@ -441,7 +430,9 @@ export function VocabView({
   };
 
   const activeFilterCount =
-    (selectedLevel !== 'all' ? 1 : 0) + (selectedCategory !== 'all' ? 1 : 0);
+    (selectedLevel !== 'all' ? 1 : 0) +
+    (selectedCategory !== 'all' ? 1 : 0) +
+    (selectedCorpus !== 'all' ? 1 : 0);
 
   return (
     <div className="space-y-3 md:space-y-4">
@@ -548,7 +539,26 @@ export function VocabView({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+            <label className="space-y-1 text-[11px] font-semibold text-stone-500">
+              <span>語料來源</span>
+              <select
+                value={selectedCorpus}
+                onChange={(e) => {
+                  setSelectedCorpus(e.target.value as VocabCorpus | 'all');
+                  setBrowseLimit(60);
+                }}
+                className="w-full rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-2 text-xs font-semibold text-stone-800"
+              >
+                <option value="all">全部 ({allVocab.length})</option>
+                {(['tsl', 'ngsl', 'supplement'] as VocabCorpus[]).map((corp) => (
+                  <option key={corp} value={corp}>
+                    {VOCAB_CORPUS_META[corp].short} ({corpusCounts[corp]})
+                  </option>
+                ))}
+              </select>
+            </label>
+
             <label className="space-y-1 text-[11px] font-semibold text-stone-500">
               <span>口音</span>
               <select
@@ -653,13 +663,23 @@ export function VocabView({
                   >
                     {VOCAB_CATEGORY_META[currentCard.category].short}
                   </span>
-                  <span
-                    className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
-                      VOCAB_LEVEL_META[currentCard.level ?? 'basic'].badgeClass
-                    }`}
-                  >
-                    {VOCAB_LEVEL_META[currentCard.level ?? 'basic'].short}
-                  </span>
+                  {currentCard.tslRank ? (
+                    <span className="font-mono-num rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-800">
+                      TSL #{currentCard.tslRank}
+                    </span>
+                  ) : currentCard.corpus === 'ngsl' ? (
+                    <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-800">
+                      NGSL
+                    </span>
+                  ) : (
+                    <span
+                      className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                        VOCAB_LEVEL_META[currentCard.level ?? 'basic'].badgeClass
+                      }`}
+                    >
+                      {VOCAB_LEVEL_META[currentCard.level ?? 'basic'].short}
+                    </span>
+                  )}
                   <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[11px] font-medium text-stone-600">
                     {currentProgress?.state === 'new' ? '新字' : '複習'}
                   </span>
@@ -950,6 +970,7 @@ export function VocabView({
           listeningFirst={listeningFirstVocab}
           autoPlayAudio={autoPlayAudio}
           onExit={() => setSubMode('study')}
+          onRateVocab={onRateVocab}
           onLogExtraReview={onLogExtraVocabReview}
           onSwitchMode={(next) => setExtraMode(next)}
         />
@@ -1018,13 +1039,23 @@ export function VocabView({
                       >
                         {VOCAB_CATEGORY_META[w.category].short}
                       </span>
-                      <span
-                        className={`rounded-full border px-2 py-0.5 font-medium ${
-                          VOCAB_LEVEL_META[lvl].badgeClass
-                        }`}
-                      >
-                        {VOCAB_LEVEL_META[lvl].short}
-                      </span>
+                      {w.tslRank ? (
+                        <span className="font-mono-num rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 font-medium text-teal-800">
+                          TSL #{w.tslRank}
+                        </span>
+                      ) : w.corpus === 'ngsl' ? (
+                        <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 font-medium text-sky-800">
+                          NGSL
+                        </span>
+                      ) : (
+                        <span
+                          className={`rounded-full border px-2 py-0.5 font-medium ${
+                            VOCAB_LEVEL_META[lvl].badgeClass
+                          }`}
+                        >
+                          {VOCAB_LEVEL_META[lvl].short}
+                        </span>
+                      )}
                     </div>
                     <span>
                       {prog
