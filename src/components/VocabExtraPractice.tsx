@@ -18,7 +18,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { VOCAB_CATEGORY_META, VOCAB_LEVEL_META } from '../data/vocab';
 import { createInitialProgress, previewAllRatings } from '../lib/fsrs';
 import { speakText, stopSpeaking } from '../lib/speech';
-import type { AccentOption, AppState, FSRSRating, SpeechRate, VocabWord } from '../types/toeic';
+import type {
+  AccentOption,
+  AppState,
+  FSRSProgress,
+  FSRSRating,
+  SpeechRate,
+  VocabWord,
+} from '../types/toeic';
 import { RATING_CONFIG } from './vocabRatingConfig';
 
 export type ExtraPracticeMode = 'hardest' | 'recent' | 'all-learned' | 'quiz';
@@ -59,26 +66,52 @@ function deduplicateWords(words: VocabWord[]): VocabWord[] {
   return out;
 }
 
+const COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Returns true if the card was already rated Good/Easy recently (within 24h)
+ * and scheduled at least 3 days out — prevents freshly mastered cards from
+ * immediately popping back up in Extra Practice.
+ */
+function isFreshlyMastered(p?: FSRSProgress, nowMs = Date.now()): boolean {
+  if (!p || p.state !== 'review' || p.scheduledDays < 3 || !p.lastReview) return false;
+  const lastMs = new Date(p.lastReview).getTime();
+  if (Number.isNaN(lastMs)) return false;
+  return nowMs - lastMs < COOLDOWN_MS;
+}
+
 function buildExtraDeck(
   mode: ExtraPracticeMode,
   learnedVocab: VocabWord[],
   vocabProgress: AppState['vocabProgress'],
   excludeIds: Set<string>,
+  allowCooledDown = false,
   batchSize = 20
-): { items: VocabWord[]; cycleReset: boolean } {
+): { items: VocabWord[]; cycleReset: boolean; allMasteredToday: boolean } {
   const uniqueLearned = deduplicateWords(learnedVocab);
-  if (uniqueLearned.length === 0) return { items: [], cycleReset: false };
+  if (uniqueLearned.length === 0) {
+    return { items: [], cycleReset: false, allMasteredToday: false };
+  }
+
+  const nowMs = Date.now();
+  const nonMastered = allowCooledDown
+    ? uniqueLearned
+    : uniqueLearned.filter((w) => !isFreshlyMastered(vocabProgress[w.id], nowMs));
+
+  if (!allowCooledDown && nonMastered.length === 0) {
+    return { items: [], cycleReset: false, allMasteredToday: true };
+  }
 
   const targetSize =
     mode === 'quiz'
-      ? Math.min(15, uniqueLearned.length)
-      : Math.min(batchSize, uniqueLearned.length);
+      ? Math.min(15, nonMastered.length)
+      : Math.min(batchSize, nonMastered.length);
 
-  let candidates = uniqueLearned.filter((w) => !excludeIds.has(w.id));
+  let candidates = nonMastered.filter((w) => !excludeIds.has(w.id));
   let cycleReset = false;
 
   if (candidates.length === 0) {
-    candidates = [...uniqueLearned];
+    candidates = [...nonMastered];
     cycleReset = excludeIds.size > 0;
   }
 
@@ -90,7 +123,7 @@ function buildExtraDeck(
       if (Math.abs(db - da) > 0.25) return db - da;
       return (vocabProgress[b.id]?.reps ?? 0) - (vocabProgress[a.id]?.reps ?? 0);
     });
-    return { items: shuffle(ordered.slice(0, targetSize)), cycleReset };
+    return { items: shuffle(ordered.slice(0, targetSize)), cycleReset, allMasteredToday: false };
   }
 
   if (mode === 'recent') {
@@ -99,7 +132,7 @@ function buildExtraDeck(
       const tb = new Date(vocabProgress[b.id]?.lastReview || 0).getTime();
       return tb - ta;
     });
-    return { items: shuffle(ordered.slice(0, targetSize)), cycleReset };
+    return { items: shuffle(ordered.slice(0, targetSize)), cycleReset, allMasteredToday: false };
   }
 
   if (mode === 'quiz') {
@@ -109,10 +142,10 @@ function buildExtraDeck(
       return db - da;
     });
     const topSlice = ordered.slice(0, Math.min(ordered.length, Math.max(targetSize, 25)));
-    return { items: shuffle(topSlice).slice(0, targetSize), cycleReset };
+    return { items: shuffle(topSlice).slice(0, targetSize), cycleReset, allMasteredToday: false };
   }
 
-  return { items: shuffle(candidates).slice(0, targetSize), cycleReset };
+  return { items: shuffle(candidates).slice(0, targetSize), cycleReset, allMasteredToday: false };
 }
 
 export function VocabExtraPractice({
@@ -133,12 +166,14 @@ export function VocabExtraPractice({
   const lastSpokenKeyRef = useRef<string | null>(null);
 
   const [roundKey, setRoundKey] = useState(0);
+  const [allowCooledDown, setAllowCooledDown] = useState(false);
+  const [allMasteredToday, setAllMasteredToday] = useState(false);
   const [cycleResetNotice, setCycleResetNotice] = useState(false);
   const [uniqueSessionCount, setUniqueSessionCount] = useState(0);
 
   // Strictly unique snapshotted deck for this round (each word appears ONCE!)
   const [deck, setDeck] = useState<VocabWord[]>(() =>
-    buildExtraDeck(mode, learnedVocab, state.vocabProgress, seenInSessionRef.current).items
+    buildExtraDeck(mode, learnedVocab, state.vocabProgress, seenInSessionRef.current, false).items
   );
   const [index, setIndex] = useState(0);
   const [missedInRound, setMissedInRound] = useState<VocabWord[]>([]);
@@ -150,18 +185,20 @@ export function VocabExtraPractice({
   const [quizSelected, setQuizSelected] = useState<number | null>(null);
   const [quizScore, setQuizScore] = useState(0);
 
-  // Rebuild snapshotted deck ONLY when mode or roundKey changes
+  // Rebuild snapshotted deck ONLY when mode, allowCooledDown, or roundKey changes
   useEffect(() => {
-    const { items, cycleReset } = buildExtraDeck(
+    const { items, cycleReset, allMasteredToday: mastered } = buildExtraDeck(
       mode,
       learnedVocab,
       state.vocabProgress,
-      seenInSessionRef.current
+      seenInSessionRef.current,
+      allowCooledDown
     );
     if (cycleReset) {
       seenInSessionRef.current = new Set();
       setUniqueSessionCount(0);
     }
+    setAllMasteredToday(mastered);
     setCycleResetNotice(cycleReset);
     setDeck(items);
     setIndex(0);
@@ -172,7 +209,7 @@ export function VocabExtraPractice({
     setQuizScore(0);
     lastSpokenKeyRef.current = null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, roundKey]);
+  }, [mode, roundKey, allowCooledDown]);
 
   const currentCard = deck[index] || null;
   const isFinished = deck.length > 0 && index >= deck.length;
@@ -410,8 +447,42 @@ export function VocabExtraPractice({
         </div>
       )}
 
-      {/* FINISHED SUMMARY */}
-      {isFinished ? (
+      {/* ALL LEARNED CARDS ALREADY MASTERED TODAY */}
+      {allMasteredToday ? (
+        <div className="rounded-3xl border border-emerald-200 bg-white p-6 text-center shadow-xs sm:p-8">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600">
+            <CheckCircle2 className="h-7 w-7" />
+          </div>
+          <h2 className="mt-3 text-lg font-bold text-stone-900">
+            已學單字今天都已練熟
+          </h2>
+          <p className="mt-1.5 text-xs leading-relaxed text-stone-500">
+            所有已學單字都在今天評為「良好／簡單」且進入 3 天以上記憶冷卻期，系統已自動略過避免重複刷到。
+          </p>
+          <div className="mt-5 flex flex-wrap justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                stopSpeaking();
+                onExit();
+              }}
+              className="rounded-xl bg-teal-700 px-5 py-2.5 text-xs font-semibold text-white hover:bg-teal-800 sm:text-sm"
+            >
+              回排程（可加開新字）
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAllowCooledDown(true);
+                setRoundKey((k) => k + 1);
+              }}
+              className="rounded-xl border border-stone-200 bg-stone-50 px-4 py-2.5 text-xs font-semibold text-stone-700 hover:bg-stone-100 sm:text-sm"
+            >
+              仍要重刷全部已學單字
+            </button>
+          </div>
+        </div>
+      ) : isFinished ? (
         <div className="rounded-3xl border border-emerald-200 bg-white p-6 text-center shadow-xs sm:p-7">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600">
             <CheckCircle2 className="h-7 w-7" />

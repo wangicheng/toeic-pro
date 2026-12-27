@@ -213,6 +213,7 @@ async function readGistState(
   if (file.truncated && file.raw_url) {
     const rawRes = await fetch(file.raw_url, {
       headers: { Authorization: `Bearer ${token.trim()}` },
+      cache: 'no-store',
     });
     if (!rawRes.ok) throw new Error('讀取雲端完整資料失敗');
     text = await rawRes.text();
@@ -266,6 +267,7 @@ export async function connectAndSyncGist(
   // 1. Verify token
   const userRes = await fetch('https://api.github.com/user', {
     headers: githubHeaders(cleanToken),
+    cache: 'no-store',
   });
   if (!userRes.ok) {
     throw new Error(await explainGithubError(userRes));
@@ -278,6 +280,7 @@ export async function connectAndSyncGist(
   if (existingGistId) {
     const byIdRes = await fetch(`https://api.github.com/gists/${existingGistId}`, {
       headers: githubHeaders(cleanToken),
+      cache: 'no-store',
     });
     if (byIdRes.ok) {
       targetGist = (await byIdRes.json()) as GithubGistResponse;
@@ -287,6 +290,7 @@ export async function connectAndSyncGist(
   if (!targetGist) {
     const listRes = await fetch('https://api.github.com/gists?per_page=100', {
       headers: githubHeaders(cleanToken),
+      cache: 'no-store',
     });
     if (!listRes.ok) {
       throw new Error(await explainGithubError(listRes));
@@ -296,6 +300,7 @@ export async function connectAndSyncGist(
     if (found) {
       const fullRes = await fetch(`https://api.github.com/gists/${found.id}`, {
         headers: githubHeaders(cleanToken),
+        cache: 'no-store',
       });
       if (fullRes.ok) {
         targetGist = (await fullRes.json()) as GithubGistResponse;
@@ -391,6 +396,7 @@ export async function syncWithGist(
 
   const getRes = await fetch(`https://api.github.com/gists/${config.gistId}`, {
     headers: githubHeaders(config.token),
+    cache: 'no-store',
   });
   if (!getRes.ok) {
     throw new Error(await explainGithubError(getRes));

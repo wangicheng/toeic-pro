@@ -18,6 +18,7 @@ import { createInitialProgress, isDue, reviewCard } from './lib/fsrs';
 import {
   connectAndSyncGist,
   loadSyncConfig,
+  mergeAppStates,
   saveSyncConfig,
   syncWithGist,
   type GistSyncConfig,
@@ -55,6 +56,7 @@ export default function App() {
     loadSyncConfig() ? 'synced' : 'idle'
   );
   const [syncError, setSyncError] = useState('');
+  const [syncPullSeq, setSyncPullSeq] = useState(0);
 
   const stateRef = useRef(state);
   const syncConfigRef = useRef(syncConfig);
@@ -87,10 +89,14 @@ export default function App() {
     isSyncingRef.current = true;
     setSyncStatus('syncing');
     setSyncError('');
+    const snapshotAtStart = stateRef.current;
     try {
-      const result = await syncWithGist(cfg, stateRef.current);
-      skipNextPushRef.current = true;
-      setState(result.mergedState);
+      const result = await syncWithGist(cfg, snapshotAtStart);
+      const mutatedDuringSync = stateRef.current !== snapshotAtStart;
+      // Preserve any cards rated while the network request was in flight!
+      skipNextPushRef.current = !mutatedDuringSync;
+      setState((prev) => mergeAppStates(prev, result.mergedState));
+      setSyncPullSeq((seq) => seq + 1);
       setSyncConfig((prev) =>
         prev
           ? {
@@ -165,10 +171,13 @@ export default function App() {
   const handleConnectSync = async (token: string) => {
     setSyncError('');
     setSyncStatus('syncing');
+    const snapshotAtStart = stateRef.current;
     try {
-      const res = await connectAndSyncGist(token, stateRef.current, syncConfigRef.current?.gistId);
-      skipNextPushRef.current = true;
-      setState(res.mergedState);
+      const res = await connectAndSyncGist(token, snapshotAtStart, syncConfigRef.current?.gistId);
+      const mutatedDuringSync = stateRef.current !== snapshotAtStart;
+      skipNextPushRef.current = !mutatedDuringSync;
+      setState((prev) => mergeAppStates(prev, res.mergedState));
+      setSyncPullSeq((seq) => seq + 1);
       setSyncConfig(res.config);
       lastPullTsRef.current = Date.now();
       setSyncStatus('synced');
@@ -196,10 +205,13 @@ export default function App() {
     setActiveTab('review');
   };
 
-  const allVocab = useMemo<VocabWord[]>(
-    () => [...CORE_VOCAB, ...state.customVocab],
-    [state.customVocab]
-  );
+  const allVocab = useMemo<VocabWord[]>(() => {
+    const coreWords = new Set(CORE_VOCAB.map((w) => w.word.trim().toLowerCase()));
+    const dedupCustom = state.customVocab.filter(
+      (w) => !coreWords.has(w.word.trim().toLowerCase())
+    );
+    return [...CORE_VOCAB, ...dedupCustom];
+  }, [state.customVocab]);
 
   const dueVocabCount = useMemo(() => {
     const now = new Date();
@@ -697,6 +709,7 @@ export default function App() {
           <VocabView
             state={state}
             allVocab={allVocab}
+            syncPullSeq={syncPullSeq}
             onRateVocab={handleRateVocab}
             onLogExtraVocabReview={handleLogExtraVocabReview}
             onUpdateSettings={handleUpdateSettings}

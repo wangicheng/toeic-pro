@@ -193,7 +193,7 @@ export function reviewCard(
       if (rating === 2) {
         interval = Math.max(1, Math.min(interval, Math.round(current.scheduledDays * 1.2) || 1));
       } else if (rating === 4) {
-        interval = Math.max(interval + 1, Math.round(interval * 1.3));
+        interval = Math.max(3, interval + 1, Math.round(interval * 1.3));
       }
       scheduledDays = clamp(interval, 1, MAXIMUM_INTERVAL);
       delayMinutes = scheduledDays * 24 * 60;

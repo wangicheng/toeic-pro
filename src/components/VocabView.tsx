@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { VOCAB_CATEGORY_META, VOCAB_CORPUS_META, VOCAB_LEVEL_META } from '../data/vocab';
+import { normalizeWordKey } from '../data/vocab/corpusMeta';
 import { createInitialProgress, isDue, previewAllRatings } from '../lib/fsrs';
 import { ACCENT_LABELS, speakText, stopSpeaking } from '../lib/speech';
 import { getLocalDateKey, getOrCreateDaily, parseCustomVocabInput } from '../lib/storage';
@@ -38,6 +39,7 @@ import { RATING_CONFIG } from './vocabRatingConfig';
 interface Props {
   state: AppState;
   allVocab: VocabWord[];
+  syncPullSeq?: number;
   onRateVocab: (wordId: string, rating: FSRSRating, wasNew: boolean) => void;
   onLogExtraVocabReview: (wordId: string, scheduleTomorrow?: boolean) => void;
   onUpdateSettings: (patch: Partial<AppState['settings']>) => void;
@@ -119,6 +121,7 @@ function buildUniqueStudyRound(
 export function VocabView({
   state,
   allVocab,
+  syncPullSeq = 0,
   onRateVocab,
   onLogExtraVocabReview,
   onUpdateSettings,
@@ -205,6 +208,36 @@ export function VocabView({
     // Intentionally snapshot ONLY when user changes filters, opens extra batch, or clicks Next Round
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedCategory, selectedLevel, selectedCorpus, extraBatchCount, roundNonce, allVocab.length]);
+
+  // When a cloud sync pull brings in ratings from another device, prune any unshown cards
+  // in the active round that are no longer due (e.g., already marked Easy/Good elsewhere).
+  useEffect(() => {
+    if (syncPullSeq === 0) return;
+    const now = new Date();
+    setRoundDeck((prev) => {
+      if (prev.length === 0) return prev;
+      const kept: VocabWord[] = [];
+      let changed = false;
+      prev.forEach((card, idx) => {
+        if (idx < roundIndex) {
+          kept.push(card);
+          return;
+        }
+        if (idx === roundIndex && flipped) {
+          kept.push(card);
+          return;
+        }
+        const prog = state.vocabProgress[card.id];
+        if (prog && !isDue(prog, now)) {
+          changed = true;
+          return;
+        }
+        kept.push(card);
+      });
+      return changed ? kept : prev;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [syncPullSeq]);
 
   const currentCard = roundDeck[roundIndex] || null;
   const roundFinished = roundDeck.length > 0 && roundIndex >= roundDeck.length;
@@ -316,6 +349,7 @@ export function VocabView({
 
   const browseList = useMemo(() => {
     const q = searchText.trim().toLowerCase();
+    const qNorm = normalizeWordKey(searchText);
     return allVocab.filter((w) => {
       if (selectedCategory !== 'all' && w.category !== selectedCategory) return false;
       const lvl = w.level ?? 'basic';
@@ -325,8 +359,9 @@ export function VocabView({
       if (!q) return true;
       return (
         w.word.toLowerCase().includes(q) ||
+        normalizeWordKey(w.word).includes(qNorm) ||
         w.meaning.toLowerCase().includes(q) ||
-        w.collocation.toLowerCase().includes(q)
+        normalizeWordKey(w.collocation).includes(qNorm)
       );
     });
   }, [allVocab, selectedCategory, selectedLevel, selectedCorpus, searchText]);
