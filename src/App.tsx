@@ -42,6 +42,20 @@ import type {
   VocabWord,
 } from './types/toeic';
 
+function hasRemoteVocabUpdates(
+  local: AppState['vocabProgress'],
+  merged: AppState['vocabProgress']
+): boolean {
+  for (const [id, m] of Object.entries(merged)) {
+    const l = local[id];
+    if (!l) return true;
+    if (l.lastReview !== m.lastReview || l.due !== m.due || l.reps !== m.reps) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export default function App() {
   const [state, setState] = useState<AppState>(() => loadState());
   const [activeTab, setActiveTab] = useState<NavTab>('today');
@@ -93,10 +107,17 @@ export default function App() {
     try {
       const result = await syncWithGist(cfg, snapshotAtStart);
       const mutatedDuringSync = stateRef.current !== snapshotAtStart;
+      const mergedFinal = mergeAppStates(stateRef.current, result.mergedState);
+      const remoteChangedVocab = hasRemoteVocabUpdates(
+        stateRef.current.vocabProgress,
+        mergedFinal.vocabProgress
+      );
       // Preserve any cards rated while the network request was in flight!
       skipNextPushRef.current = !mutatedDuringSync;
       setState((prev) => mergeAppStates(prev, result.mergedState));
-      setSyncPullSeq((seq) => seq + 1);
+      if (remoteChangedVocab) {
+        setSyncPullSeq((seq) => seq + 1);
+      }
       setSyncConfig((prev) =>
         prev
           ? {
@@ -175,9 +196,16 @@ export default function App() {
     try {
       const res = await connectAndSyncGist(token, snapshotAtStart, syncConfigRef.current?.gistId);
       const mutatedDuringSync = stateRef.current !== snapshotAtStart;
+      const mergedFinal = mergeAppStates(stateRef.current, res.mergedState);
+      const remoteChangedVocab = hasRemoteVocabUpdates(
+        stateRef.current.vocabProgress,
+        mergedFinal.vocabProgress
+      );
       skipNextPushRef.current = !mutatedDuringSync;
       setState((prev) => mergeAppStates(prev, res.mergedState));
-      setSyncPullSeq((seq) => seq + 1);
+      if (remoteChangedVocab) {
+        setSyncPullSeq((seq) => seq + 1);
+      }
       setSyncConfig(res.config);
       lastPullTsRef.current = Date.now();
       setSyncStatus('synced');

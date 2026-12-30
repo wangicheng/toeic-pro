@@ -149,6 +149,7 @@ export function VocabView({
   const [roundNonce, setRoundNonce] = useState(0);
   const [roundDeck, setRoundDeck] = useState<VocabWord[]>([]);
   const [roundIndex, setRoundIndex] = useState(0);
+  const [isRetryDeck, setIsRetryDeck] = useState(false);
   const [missedInRound, setMissedInRound] = useState<VocabWord[]>([]);
   const doneInSessionIdsRef = useRef<Set<string>>(new Set());
   const lastSpokenKeyRef = useRef<string | null>(null);
@@ -201,6 +202,7 @@ export function VocabView({
     );
     setRoundDeck(nextDeck);
     setRoundIndex(0);
+    setIsRetryDeck(false);
     setMissedInRound([]);
     setFlipped(false);
     setPeekWord(false);
@@ -211,8 +213,9 @@ export function VocabView({
 
   // When a cloud sync pull brings in ratings from another device, prune any unshown cards
   // in the active round that are no longer due (e.g., already marked Easy/Good elsewhere).
+  // Never prune when the user explicitly entered a missed-words retry round!
   useEffect(() => {
-    if (syncPullSeq === 0) return;
+    if (syncPullSeq === 0 || isRetryDeck) return;
     const now = new Date();
     setRoundDeck((prev) => {
       if (prev.length === 0) return prev;
@@ -436,6 +439,7 @@ export function VocabView({
   const startMissedRetryDeck = () => {
     if (missedInRound.length === 0) return;
     stopSpeaking();
+    setIsRetryDeck(true);
     setRoundDeck([...missedInRound]);
     setRoundIndex(0);
     setMissedInRound([]);
